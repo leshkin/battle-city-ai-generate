@@ -1,0 +1,1415 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b1118" />
+    <title>Iron Front — Tank Defense</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ink: #e7f0f3;
+        --muted: #91a5ad;
+        --panel: #111c25;
+        --line: #263944;
+        --accent: #f0b84b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        background: #0b1118;
+        color: var(--ink);
+        font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+      }
+      body {
+        min-height: 100svh;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        padding: 16px;
+        overflow-x: hidden;
+      }
+      .app {
+        width: min(100%, 980px);
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 220px;
+        gap: 18px;
+        align-items: start;
+      }
+      .main {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+      }
+      .topbar {
+        width: min(100%, 640px);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 0 2px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        letter-spacing: 0.13em;
+        font-weight: 900;
+        font-size: 14px;
+      }
+      .brand-mark {
+        width: 27px;
+        height: 27px;
+        display: grid;
+        place-items: center;
+        color: #15202a;
+        background: var(--accent);
+        clip-path: polygon(15% 0, 85% 0, 100% 20%, 100% 80%, 85% 100%, 15% 100%, 0 80%, 0 20%);
+      }
+      .status {
+        color: var(--muted);
+        font-size: 11px;
+        letter-spacing: 0.11em;
+        text-align: right;
+      }
+      .frame {
+        position: relative;
+        width: min(min(92vw, 70svh), 640px);
+        aspect-ratio: 1;
+        padding: 8px;
+        border: 1px solid #344752;
+        background: #17232c;
+        box-shadow:
+          0 16px 50px #0008,
+          inset 0 0 0 1px #ffffff0a;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        background: #101a20;
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+        touch-action: none;
+      }
+      .below {
+        width: min(100%, 640px);
+        min-height: 28px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        color: var(--muted);
+        font-size: 10px;
+        letter-spacing: 0.08em;
+      }
+      .below strong {
+        color: #d5e0e4;
+        font-weight: 700;
+      }
+      .side {
+        border: 1px solid var(--line);
+        background: linear-gradient(180deg, #14212a, #101820);
+        padding: 16px;
+        min-height: 400px;
+      }
+      .side h2 {
+        margin: 0 0 14px;
+        color: var(--accent);
+        font-size: 11px;
+        letter-spacing: 0.18em;
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .stat {
+        border: 1px solid #263943;
+        background: #0e171e;
+        padding: 10px;
+        min-width: 0;
+      }
+      .stat label {
+        display: block;
+        margin-bottom: 5px;
+        color: #8299a2;
+        font-size: 9px;
+        letter-spacing: 0.15em;
+      }
+      .stat b {
+        font-size: 19px;
+        line-height: 1;
+        color: #eff6f6;
+      }
+      .side hr {
+        border: 0;
+        border-top: 1px solid var(--line);
+        margin: 16px 0;
+      }
+      .legend {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px 8px;
+        font-size: 10px;
+        color: #a9bac0;
+      }
+      .legend-item {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .swatch {
+        width: 17px;
+        height: 13px;
+        border: 1px solid #ffffff36;
+        flex: none;
+      }
+      .swatch.brick {
+        background: repeating-linear-gradient(0deg, #a84b35 0 5px, #71392f 5px 6px);
+      }
+      .swatch.steel {
+        background: linear-gradient(135deg, #a4b4ba, #53646f);
+      }
+      .swatch.water {
+        background: repeating-linear-gradient(0deg, #176c91 0 4px, #2ba3b4 4px 6px);
+      }
+      .swatch.forest {
+        background: radial-gradient(circle at 30% 35%, #4c9254 0 3px, #245337 4px);
+      }
+      .help {
+        color: #9aadb4;
+        font-size: 10px;
+        line-height: 1.75;
+      }
+      .help b {
+        color: #e4ecee;
+      }
+      .touch-controls {
+        display: none;
+        width: min(100%, 640px);
+        justify-content: space-between;
+        align-items: center;
+        gap: 20px;
+        padding: 4px 6px 0;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .dpad {
+        display: grid;
+        grid-template-columns: repeat(3, 48px);
+        grid-template-rows: repeat(3, 42px);
+        gap: 4px;
+      }
+      .ctrl {
+        border: 1px solid #405560;
+        color: #dce7e9;
+        background: linear-gradient(180deg, #243640, #17252e);
+        border-radius: 8px;
+        font:
+          bold 18px ui-monospace,
+          monospace;
+        box-shadow: 0 3px 0 #081016;
+        touch-action: none;
+      }
+      .ctrl:active,
+      .ctrl.pressed {
+        transform: translateY(2px);
+        box-shadow: 0 1px 0 #081016;
+        background: #40535d;
+      }
+      .dpad .up {
+        grid-column: 2;
+        grid-row: 1;
+      }
+      .dpad .left {
+        grid-column: 1;
+        grid-row: 2;
+      }
+      .dpad .right {
+        grid-column: 3;
+        grid-row: 2;
+      }
+      .dpad .down {
+        grid-column: 2;
+        grid-row: 3;
+      }
+      .pause-touch {
+        width: 46px;
+        height: 46px;
+        font-size: 15px;
+        border-radius: 8px;
+        letter-spacing: 0;
+      }
+      .fire {
+        width: 82px;
+        height: 82px;
+        border-radius: 50%;
+        border: 2px solid #a87b31;
+        color: #1b2022;
+        background: radial-gradient(circle at 35% 30%, #ffd777, #d9912d);
+        font-size: 13px;
+        font-weight: 900;
+        letter-spacing: 0.1em;
+        box-shadow: 0 4px 0 #65451f;
+        touch-action: none;
+      }
+      .fire:active,
+      .fire.pressed {
+        transform: translateY(3px);
+        box-shadow: 0 1px 0 #65451f;
+      }
+      .overlay {
+        position: absolute;
+        inset: 8px;
+        z-index: 2;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        padding: 20px;
+        background: #071018d9;
+        text-align: center;
+      }
+      .overlay.hidden {
+        display: none;
+      }
+      .modal {
+        width: min(100%, 390px);
+        border: 1px solid #50636a;
+        background: linear-gradient(180deg, #1d2c35, #101b23);
+        padding: 25px 22px 22px;
+        box-shadow: 0 20px 60px #000a;
+      }
+      .eyebrow {
+        color: var(--accent);
+        font-size: 10px;
+        letter-spacing: 0.25em;
+        font-weight: 800;
+      }
+      .modal h1 {
+        margin: 10px 0 8px;
+        font-size: clamp(23px, 5vw, 36px);
+        letter-spacing: 0.08em;
+        line-height: 1.05;
+      }
+      .modal p {
+        color: #aabdc3;
+        font-size: 11px;
+        line-height: 1.7;
+        margin: 0 0 19px;
+      }
+      .primary {
+        width: 100%;
+        min-height: 44px;
+        border: 1px solid #ffcf69;
+        background: linear-gradient(180deg, #f5c35f, #d99632);
+        color: #1a2225;
+        font:
+          900 12px ui-monospace,
+          monospace;
+        letter-spacing: 0.16em;
+        cursor: pointer;
+      }
+      .primary:active {
+        transform: translateY(1px);
+      }
+      .small-note {
+        margin-top: 12px;
+        color: #758a92;
+        font-size: 9px;
+        letter-spacing: 0.08em;
+      }
+      @media (max-width: 760px) {
+        body {
+          padding: 10px 8px max(10px, env(safe-area-inset-bottom));
+          align-items: flex-start;
+        }
+        .app {
+          grid-template-columns: 1fr;
+          gap: 10px;
+        }
+        .side {
+          display: none;
+        }
+        .frame {
+          width: min(min(94vw, 64svh), 640px);
+        }
+        .touch-controls {
+          display: flex;
+        }
+        .below {
+          font-size: 9px;
+        }
+      }
+      @media (max-height: 620px) and (orientation: landscape) {
+        body {
+          padding: 6px;
+        }
+        .app {
+          grid-template-columns: minmax(0, 1fr) 180px;
+          gap: 10px;
+        }
+        .frame {
+          width: min(min(72vw, 88svh), 640px);
+        }
+        .touch-controls {
+          display: none;
+        }
+        .side {
+          min-height: 0;
+          padding: 10px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <main class="main">
+        <div class="topbar">
+          <div class="brand"><span class="brand-mark">▰</span><span>IRON FRONT</span></div>
+          <div class="status">ARMORED DEFENSE SYSTEM <span style="color: #eab64d">/</span> 01</div>
+        </div>
+        <div class="frame">
+          <canvas id="game" width="640" height="640" aria-label="Iron Front tank game"></canvas>
+          <div class="overlay" id="overlay">
+            <div class="modal">
+              <div class="eyebrow" id="modal-eyebrow">SECTOR 01 · TANK DEFENSE</div>
+              <h1 id="modal-title">IRON<br />FRONT</h1>
+              <p id="modal-copy">
+                Hold the line. Destroy all hostile tanks and protect your command base. Brick walls can be blasted
+                apart; steel cannot.
+              </p>
+              <button class="primary" id="main-action">START MISSION</button>
+              <div class="small-note">MOVE: WASD / ARROWS &nbsp; · &nbsp; FIRE: SPACE</div>
+            </div>
+          </div>
+        </div>
+        <div class="below">
+          <span><strong>OBJECTIVE</strong> &nbsp; DEFEND THE EAGLE BASE</span
+          ><span>BEST SCORE: <strong id="best-inline">000000</strong></span>
+        </div>
+        <div class="touch-controls" aria-label="Touch controls">
+          <div class="dpad">
+            <button class="ctrl up" data-dir="0" aria-label="Move up">▲</button>
+            <button class="ctrl left" data-dir="3" aria-label="Move left">◀</button>
+            <button class="ctrl right" data-dir="1" aria-label="Move right">▶</button>
+            <button class="ctrl down" data-dir="2" aria-label="Move down">▼</button>
+          </div>
+          <button class="ctrl pause-touch" id="pause-button" aria-label="Pause or resume">Ⅱ</button>
+          <button class="ctrl fire" id="fire-button" aria-label="Fire">FIRE</button>
+        </div>
+      </main>
+      <aside class="side">
+        <h2>MISSION STATUS</h2>
+        <div class="stats">
+          <div class="stat"><label>SCORE</label><b id="score">000000</b></div>
+          <div class="stat"><label>BEST</label><b id="best">000000</b></div>
+          <div class="stat"><label>SECTOR</label><b id="level">01 / 03</b></div>
+          <div class="stat"><label>HOSTILES</label><b id="hostiles">10</b></div>
+          <div class="stat"><label>ARMOR</label><b id="lives">3</b></div>
+          <div class="stat"><label>WEAPON</label><b id="weapon">MK-I</b></div>
+        </div>
+        <hr />
+        <h2>FIELD TERRAIN</h2>
+        <div class="legend">
+          <div class="legend-item"><span class="swatch brick"></span>Brick wall</div>
+          <div class="legend-item"><span class="swatch steel"></span>Steel wall</div>
+          <div class="legend-item"><span class="swatch water"></span>Water</div>
+          <div class="legend-item"><span class="swatch forest"></span>Forest</div>
+        </div>
+        <hr />
+        <h2>FIELD MANUAL</h2>
+        <div class="help">
+          <b>WASD / ARROWS</b> — move<br />
+          <b>SPACE</b> — fire<br />
+          <b>P / ESC</b> — pause<br /><br />
+          Collect the gold stars to upgrade your cannon. A stronger cannon can break steel. Keep enemies away from the
+          eagle base.
+        </div>
+        <hr />
+        <div class="help">
+          THREAT LEVEL: <b style="color: #e9b64e">HIGH</b><br />COMMS: <b style="color: #83c88e">ONLINE</b>
+        </div>
+      </aside>
+    </div>
+    <script>
+      ;(() => {
+        'use strict'
+        const canvas = document.getElementById('game')
+        const ctx = canvas.getContext('2d')
+        const W = 640,
+          H = 640,
+          TILE = 40,
+          COLS = 16,
+          ROWS = 16
+        const $ = (id) => document.getElementById(id)
+        const overlay = $('overlay')
+        const mainAction = $('main-action')
+        const DIRS = [
+          { x: 0, y: -1 },
+          { x: 1, y: 0 },
+          { x: 0, y: 1 },
+          { x: -1, y: 0 },
+        ]
+        const TILE_KIND = { EMPTY: 0, BRICK: 1, STEEL: 2, WATER: 3, FOREST: 4, ICE: 5, BASE: 6 }
+        const levels = [
+          [
+            [1, 2, 1, 2],
+            [1, 12, 1, 2],
+            [2, 5, 2, 1],
+            [9, 5, 2, 1],
+            [1, 1, 3, 1],
+            [5, 1, 2, 1],
+            [9, 1, 2, 1],
+            [12, 1, 3, 1],
+            [3, 4, 2, 1],
+            [7, 4, 2, 2],
+            [11, 4, 2, 1],
+            [1, 8, 2, 1],
+            [5, 8, 2, 1],
+            [10, 8, 2, 1],
+            [13, 8, 2, 1],
+            [2, 10, 2, 1],
+            [12, 10, 2, 1],
+            [6, 11, 1, 2],
+            [9, 11, 1, 2],
+          ],
+          [
+            [1, 1, 2, 3],
+            [4, 1, 3, 1],
+            [9, 1, 3, 1],
+            [13, 1, 2, 3],
+            [6, 2, 1, 2],
+            [9, 2, 1, 2],
+            [2, 5, 3, 1],
+            [6, 5, 4, 1],
+            [10, 5, 4, 1],
+            [13, 5, 2, 1],
+            [1, 7, 2, 2],
+            [5, 7, 2, 1],
+            [9, 7, 2, 1],
+            [13, 7, 2, 2],
+            [3, 10, 2, 1],
+            [6, 9, 1, 3],
+            [9, 9, 1, 3],
+            [11, 10, 2, 1],
+            [1, 12, 3, 1],
+            [12, 12, 3, 1],
+          ],
+          [
+            [2, 1, 2, 2],
+            [6, 1, 1, 4],
+            [9, 1, 1, 4],
+            [12, 1, 2, 2],
+            [1, 5, 4, 1],
+            [6, 6, 4, 1],
+            [10, 6, 4, 1],
+            [12, 5, 3, 1],
+            [3, 8, 2, 1],
+            [7, 8, 2, 2],
+            [11, 8, 2, 1],
+            [1, 10, 2, 2],
+            [4, 11, 2, 1],
+            [10, 11, 2, 1],
+            [13, 10, 2, 2],
+            [6, 4, 1, 1],
+            [9, 4, 1, 1],
+            [5, 2, 1, 1],
+            [10, 2, 1, 1],
+          ],
+        ]
+        let grid = []
+        let state = 'menu'
+        let player = null
+        let enemies = []
+        let bullets = []
+        let pickups = []
+        let particles = []
+        let enemyQueue = []
+        let spawnTimer = 0
+        let score = 0,
+          best = 0,
+          lives = 3,
+          stage = 1,
+          weaponLevel = 1
+        let baseAlive = true
+        let gameTime = 0
+        let intermission = 0
+        let lastFrame = 0
+        let keys = Object.create(null)
+        let touchDirection = null
+        let touchFiring = false
+        let banner = ''
+        let bannerTimer = 0
+        let audioCtx = null
+        try {
+          best = Number(localStorage.getItem('ironFrontBest') || 0)
+        } catch (_) {}
+        $('best').textContent = $('best-inline').textContent = pad(best)
+
+        function pad(n) {
+          return String(Math.max(0, n)).padStart(6, '0')
+        }
+        function showOverlay(kind, title, copy, buttonText) {
+          $('modal-eyebrow').textContent = kind
+          $('modal-title').innerHTML = title
+          $('modal-copy').textContent = copy
+          mainAction.textContent = buttonText
+          overlay.classList.remove('hidden')
+        }
+        function hideOverlay() {
+          overlay.classList.add('hidden')
+        }
+        function beep(freq = 220, duration = 0.055, type = 'square', volume = 0.025) {
+          try {
+            audioCtx ||= new (window.AudioContext || window.webkitAudioContext)()
+            if (audioCtx.state === 'suspended') audioCtx.resume()
+            const osc = audioCtx.createOscillator(),
+              gain = audioCtx.createGain()
+            osc.type = type
+            osc.frequency.value = freq
+            gain.gain.value = volume
+            osc.connect(gain)
+            gain.connect(audioCtx.destination)
+            osc.start()
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration)
+            osc.stop(audioCtx.currentTime + duration)
+          } catch (_) {}
+        }
+        function emptyGrid() {
+          return Array.from({ length: ROWS }, () => Array(COLS).fill(0))
+        }
+        function putRect(g, x, y, w, h, t) {
+          for (let yy = y; yy < y + h; yy++)
+            for (let xx = x; xx < x + w; xx++) if (xx >= 0 && xx < COLS && yy >= 0 && yy < ROWS) g[yy][xx] = t
+        }
+        function buildLevel(which) {
+          const g = emptyGrid()
+          const layout = levels[(which - 1) % levels.length]
+          for (const [x, y, w, h] of layout) putRect(g, x, y, w, h, 1)
+          // Steel and natural obstacles vary between sectors.
+          if (which === 1) {
+            putRect(g, 6, 1, 1, 2, 2)
+            putRect(g, 9, 1, 1, 2, 2)
+            putRect(g, 6, 6, 1, 2, 3)
+            putRect(g, 9, 6, 1, 2, 3)
+            putRect(g, 2, 3, 2, 1, 4)
+            putRect(g, 12, 3, 2, 1, 4)
+            putRect(g, 2, 12, 2, 1, 5)
+            putRect(g, 12, 12, 2, 1, 5)
+          } else if (which === 2) {
+            putRect(g, 5, 2, 1, 2, 2)
+            putRect(g, 10, 2, 1, 2, 2)
+            putRect(g, 2, 6, 2, 2, 3)
+            putRect(g, 12, 6, 2, 2, 3)
+            putRect(g, 6, 10, 4, 1, 4)
+            putRect(g, 2, 12, 2, 1, 5)
+            putRect(g, 12, 12, 2, 1, 5)
+          } else {
+            putRect(g, 7, 1, 2, 3, 2)
+            putRect(g, 1, 6, 2, 2, 3)
+            putRect(g, 13, 6, 2, 2, 3)
+            putRect(g, 4, 5, 2, 1, 4)
+            putRect(g, 10, 5, 2, 1, 4)
+            putRect(g, 2, 12, 2, 1, 5)
+            putRect(g, 12, 12, 2, 1, 5)
+          }
+          // The eagle is protected by a breakable brick perimeter.
+          putRect(g, 6, 13, 4, 1, 1)
+          putRect(g, 6, 14, 1, 1, 1)
+          putRect(g, 9, 14, 1, 1, 1)
+          g[14][7] = TILE_KIND.BASE
+          g[14][8] = TILE_KIND.BASE
+          // Keep a clear player deployment lane and three enemy entry lanes.
+          for (let x = 6; x <= 9; x++) g[15][x] = 0
+          for (let x of [1, 7, 14]) for (let y = 0; y < 2; y++) if (g[y][x] === 1 || g[y][x] === 2) g[y][x] = 0
+          return g
+        }
+        function makeTank(x, y, team, kind = 'basic') {
+          const types = {
+            player: { speed: 150, color: '#e8bd54', dark: '#936d2d', hp: 1 },
+            basic: { speed: 86, color: '#d9684c', dark: '#863d34', hp: 1 },
+            fast: { speed: 132, color: '#e5a84a', dark: '#97632b', hp: 1 },
+            armor: { speed: 69, color: '#9caeb7', dark: '#53656e', hp: 3 },
+            power: { speed: 88, color: '#b47ad0', dark: '#69447d', hp: 1 },
+          }
+          const d = types[kind] || types.basic
+          return {
+            x,
+            y,
+            dir: team === 'player' ? 3 : 2,
+            team,
+            kind,
+            speed: d.speed,
+            hp: d.hp,
+            maxHp: d.hp,
+            color: d.color,
+            dark: d.dark,
+            fireTimer: Math.random() * 0.7,
+            turnTimer: 0.3 + Math.random() * 0.8,
+            invuln: team === 'player' ? 2 : 0,
+            moveAnim: 0,
+            alive: true,
+          }
+        }
+        function setupStage() {
+          grid = buildLevel(stage)
+          enemies = []
+          bullets = []
+          pickups = []
+          particles = []
+          enemyQueue = Array.from({ length: 10 }, (_, i) => {
+            const cycle = (i + stage) % 8
+            return cycle === 5 ? 'armor' : cycle === 2 || cycle === 7 ? 'fast' : cycle === 4 ? 'power' : 'basic'
+          })
+          player = makeTank(8 * TILE + TILE / 2, 15 * TILE + TILE / 2, 'player')
+          player.dir = 3
+          spawnTimer = 0.7
+          baseAlive = true
+          state = 'playing'
+          banner = `SECTOR ${String(stage).padStart(2, '0')}`
+          bannerTimer = 1.6
+          hideOverlay()
+          updateHud()
+        }
+        function startGame() {
+          score = 0
+          lives = 3
+          stage = 1
+          weaponLevel = 1
+          gameTime = 0
+          setupStage()
+        }
+        function updateHud() {
+          $('score').textContent = pad(score)
+          $('best').textContent = pad(best)
+          $('best-inline').textContent = pad(best)
+          $('level').textContent = `${String(stage).padStart(2, '0')} / 03`
+          $('hostiles').textContent = String(enemyQueue.length + enemies.length).padStart(2, '0')
+          $('lives').textContent = String(lives).padStart(2, '0')
+          $('weapon').textContent = weaponLevel === 1 ? 'MK-I' : weaponLevel === 2 ? 'MK-II' : 'MK-III'
+        }
+        function isSolid(tile, tank) {
+          return tile === 1 || tile === 2 || tile === 3 || tile === 6
+        }
+        function canTankAt(tank, x, y) {
+          const r = 13
+          if (x - r < 0 || y - r < 0 || x + r > W || y + r > H) return false
+          const minX = Math.floor((x - r) / TILE),
+            maxX = Math.floor((x + r - 0.01) / TILE)
+          const minY = Math.floor((y - r) / TILE),
+            maxY = Math.floor((y + r - 0.01) / TILE)
+          for (let ty = minY; ty <= maxY; ty++)
+            for (let tx = minX; tx <= maxX; tx++) if (isSolid(grid[ty]?.[tx] ?? 2, tank)) return false
+          const all = [player, ...enemies]
+          for (const other of all) {
+            if (!other || other === tank || !other.alive) continue
+            if (Math.abs(x - other.x) < 25 && Math.abs(y - other.y) < 25) return false
+          }
+          return true
+        }
+        function moveTank(t, dx, dy, dt) {
+          const nx = t.x + dx * dt,
+            ny = t.y + dy * dt
+          // Axis-separated collision keeps tanks responsive against corners.
+          if (canTankAt(t, nx, t.y)) t.x = nx
+          if (canTankAt(t, t.x, ny)) t.y = ny
+        }
+        function tileAtPixel(x, y) {
+          const tx = Math.floor(x / TILE),
+            ty = Math.floor(y / TILE)
+          if (tx < 0 || tx >= COLS || ty < 0 || ty >= ROWS) return { tile: 2, tx, ty }
+          return { tile: grid[ty][tx], tx, ty }
+        }
+        function shoot(t) {
+          if (t.fireTimer > 0 || !t.alive) return
+          const d = DIRS[t.dir],
+            speed = t.team === 'player' ? 370 : 285
+          const muzzle = 20
+          bullets.push({
+            x: t.x + d.x * muzzle,
+            y: t.y + d.y * muzzle,
+            vx: d.x * speed,
+            vy: d.y * speed,
+            owner: t.team,
+            damage: t.team === 'player' ? weaponLevel : 1,
+            life: 2.4,
+          })
+          t.fireTimer = t.team === 'player' ? (weaponLevel >= 3 ? 0.19 : 0.29) : 0.95 + Math.random() * 0.65
+          if (t.team === 'player') beep(360, 0.045, 'square', 0.018)
+        }
+        function addBurst(x, y, color, n = 8) {
+          for (let i = 0; i < n; i++) {
+            const a = Math.random() * Math.PI * 2,
+              s = 35 + Math.random() * 125
+            particles.push({
+              x,
+              y,
+              vx: Math.cos(a) * s,
+              vy: Math.sin(a) * s,
+              life: 0.25 + Math.random() * 0.38,
+              max: 0.63,
+              color,
+              size: 2 + Math.random() * 3,
+            })
+          }
+        }
+        function damagePlayer() {
+          if (!player || player.invuln > 0) return
+          addBurst(player.x, player.y, '#f3c35c', 16)
+          beep(105, 0.22, 'sawtooth', 0.045)
+          lives--
+          updateHud()
+          if (lives <= 0) {
+            finishGame(false)
+            return
+          }
+          player = makeTank(8 * TILE + TILE / 2, 15 * TILE + TILE / 2, 'player')
+          player.dir = 3
+          player.invuln = 2.4
+        }
+        function destroyEnemy(enemy) {
+          enemy.alive = false
+          score += enemy.kind === 'armor' ? 300 : enemy.kind === 'power' ? 250 : enemy.kind === 'fast' ? 180 : 100
+          addBurst(enemy.x, enemy.y, enemy.color, 13)
+          beep(155, 0.11, 'triangle', 0.04)
+          if (Math.random() < 0.14 && pickups.length === 0) pickups.push({ x: enemy.x, y: enemy.y, life: 10, blink: 0 })
+          updateHud()
+        }
+        function bulletHitTile(b, info) {
+          const t = info.tile
+          if (t === 0 || t === 4 || t === 5) return false
+          if (t === 1) {
+            grid[info.ty][info.tx] = 0
+            addBurst(info.tx * TILE + 20, info.ty * TILE + 20, '#c66a47', 5)
+            return true
+          }
+          if (t === 2) {
+            if (b.owner === 'player' && b.damage >= 2) {
+              grid[info.ty][info.tx] = 0
+              addBurst(info.tx * TILE + 20, info.ty * TILE + 20, '#9babb4', 6)
+            }
+            return true
+          }
+          if (t === 3) return true
+          if (t === 6) {
+            if (b.owner === 'enemy') {
+              baseAlive = false
+              addBurst(300, 580, '#e3bf58', 24)
+              beep(75, 0.5, 'sawtooth', 0.07)
+              finishGame(false, 'BASE DESTROYED')
+            }
+            return true
+          }
+          return false
+        }
+        function updateBullets(dt) {
+          for (let i = bullets.length - 1; i >= 0; i--) {
+            const b = bullets[i]
+            b.life -= dt
+            b.x += b.vx * dt
+            b.y += b.vy * dt
+            let remove = b.life <= 0 || b.x < 0 || b.y < 0 || b.x > W || b.y > H
+            if (!remove) {
+              const info = tileAtPixel(b.x, b.y)
+              if (bulletHitTile(b, info)) remove = true
+            }
+            if (!remove && b.owner === 'player') {
+              for (const e of enemies)
+                if (e.alive && Math.hypot(b.x - e.x, b.y - e.y) < 17) {
+                  e.hp -= b.damage
+                  addBurst(b.x, b.y, '#ffd17a', 3)
+                  if (e.hp <= 0) destroyEnemy(e)
+                  else beep(210, 0.04, 'triangle', 0.02)
+                  remove = true
+                  break
+                }
+            } else if (!remove && b.owner === 'enemy' && player && Math.hypot(b.x - player.x, b.y - player.y) < 16) {
+              damagePlayer()
+              remove = true
+            }
+            // Opposing shells cancel each other.
+            if (!remove)
+              for (let j = bullets.length - 1; j >= 0; j--) {
+                if (i === j) continue
+                const q = bullets[j]
+                if (q.owner !== b.owner && Math.hypot(q.x - b.x, q.y - b.y) < 8) {
+                  bullets.splice(j, 1)
+                  remove = true
+                  break
+                }
+              }
+            if (remove) bullets.splice(i, 1)
+          }
+        }
+        function chooseEnemyDirection(e) {
+          const options = [0, 1, 2, 3]
+          const target = Math.random() < 0.62 ? player || { x: 320, y: 580 } : { x: 320, y: 580 }
+          const toward = []
+          if (Math.abs(target.x - e.x) > Math.abs(target.y - e.y))
+            toward.push(target.x > e.x ? 1 : 3, target.y > e.y ? 2 : 0)
+          else toward.push(target.y > e.y ? 2 : 0, target.x > e.x ? 1 : 3)
+          const picks =
+            Math.random() < 0.72
+              ? [...toward, ...options.filter((v) => !toward.includes(v))]
+              : options.sort(() => Math.random() - 0.5)
+          for (const d of picks) {
+            const v = DIRS[d]
+            if (canTankAt(e, e.x + v.x * 19, e.y + v.y * 19)) {
+              e.dir = d
+              return
+            }
+          }
+          e.dir = (e.dir + 1 + Math.floor(Math.random() * 3)) % 4
+        }
+        function updateEnemies(dt) {
+          if (enemyQueue.length && enemies.filter((e) => e.alive).length < 4) {
+            spawnTimer -= dt
+            if (spawnTimer <= 0) {
+              const kind = enemyQueue.shift()
+              const lanes = [1, 7, 14]
+              let lane = lanes[Math.floor(Math.random() * lanes.length)]
+              // Prefer a spawn lane not currently occupied.
+              for (const x of lanes)
+                if (!enemies.some((e) => e.alive && Math.abs(e.x - (x * 40 + 20)) < 35 && e.y < 90)) {
+                  lane = x
+                  break
+                }
+              const e = makeTank(lane * TILE + 20, 22, 'enemy', kind)
+              e.dir = 2
+              enemies.push(e)
+              spawnTimer = 0.95 + Math.random() * 0.4
+            }
+          }
+          for (const e of enemies) {
+            if (!e.alive) continue
+            e.fireTimer -= dt
+            e.turnTimer -= dt
+            e.moveAnim += dt * 8
+            if (e.turnTimer <= 0) {
+              chooseEnemyDirection(e)
+              e.turnTimer = 0.45 + Math.random() * 0.95
+            }
+            const d = DIRS[e.dir],
+              beforeX = e.x,
+              beforeY = e.y
+            moveTank(e, d.x * e.speed, d.y * e.speed, dt)
+            if (Math.abs(e.x - beforeX) + Math.abs(e.y - beforeY) < 0.1) {
+              e.turnTimer = 0
+            }
+            // Fire more often when lined up with the player or the command base.
+            const aligned = e.dir % 2 === 0 ? Math.abs(e.x - player.x) < 45 : Math.abs(e.y - player.y) < 45
+            if (e.fireTimer <= 0 && (aligned || Math.random() < 0.55)) shoot(e)
+          }
+          enemies = enemies.filter((e) => e.alive)
+          if (enemyQueue.length === 0 && enemies.length === 0 && state === 'playing') {
+            if (stage >= 3) finishGame(true)
+            else {
+              state = 'intermission'
+              intermission = 2.4
+              banner = 'SECTOR CLEARED'
+              bannerTimer = 2.4
+            }
+          }
+        }
+        function updatePlayer(dt) {
+          if (!player) return
+          player.fireTimer -= dt
+          player.invuln = Math.max(0, player.invuln - dt)
+          player.moveAnim += dt * 9
+          let dir = touchDirection
+          if (keys.ArrowUp || keys.KeyW) dir = 0
+          else if (keys.ArrowRight || keys.KeyD) dir = 1
+          else if (keys.ArrowDown || keys.KeyS) dir = 2
+          else if (keys.ArrowLeft || keys.KeyA) dir = 3
+          if (dir !== null && dir !== undefined) {
+            player.dir = dir
+            const d = DIRS[dir]
+            moveTank(player, d.x * player.speed, d.y * player.speed, dt)
+          }
+          if (keys.Space || touchFiring) shoot(player)
+        }
+        function updatePickups(dt) {
+          for (let i = pickups.length - 1; i >= 0; i--) {
+            const p = pickups[i]
+            p.life -= dt
+            p.blink += dt * 8
+            if (Math.hypot(player.x - p.x, player.y - p.y) < 23) {
+              weaponLevel = Math.min(3, weaponLevel + 1)
+              score += 150
+              addBurst(p.x, p.y, '#ffe27c', 10)
+              beep(680, 0.13, 'sine', 0.04)
+              pickups.splice(i, 1)
+              updateHud()
+            } else if (p.life <= 0) pickups.splice(i, 1)
+          }
+        }
+        function update(dt) {
+          if (state === 'intermission') {
+            intermission -= dt
+            if (intermission <= 0) {
+              stage++
+              setupStage()
+            }
+            updateParticles(dt)
+            return
+          }
+          if (state !== 'playing') {
+            updateParticles(dt)
+            return
+          }
+          gameTime += dt
+          if (bannerTimer > 0) bannerTimer -= dt
+          updatePlayer(dt)
+          updateEnemies(dt)
+          updateBullets(dt)
+          updatePickups(dt)
+          updateParticles(dt)
+          updateHud()
+        }
+        function updateParticles(dt) {
+          for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i]
+            p.life -= dt
+            p.x += p.vx * dt
+            p.y += p.vy * dt
+            p.vx *= 0.93
+            p.vy *= 0.93
+            if (p.life <= 0) particles.splice(i, 1)
+          }
+        }
+        function finishGame(won, reason = 'MISSION FAILED') {
+          if (state === 'gameover' || state === 'victory') return
+          state = won ? 'victory' : 'gameover'
+          if (score > best) {
+            best = score
+            try {
+              localStorage.setItem('ironFrontBest', String(best))
+            } catch (_) {}
+          }
+          updateHud()
+          showOverlay(
+            won ? 'ALL SECTORS SECURED' : reason,
+            won ? 'MISSION<br>COMPLETE' : 'DEFENSE<br>BREACHED',
+            won
+              ? `All three sectors secured. Final score: ${pad(score)}.`
+              : `${reason}. Final score: ${pad(score)}. The command base must be protected at all costs.`,
+            'PLAY AGAIN',
+          )
+          $('best-inline').textContent = pad(best)
+          $('best').textContent = pad(best)
+        }
+        function drawBackground() {
+          ctx.fillStyle = '#101a20'
+          ctx.fillRect(0, 0, W, H)
+          ctx.strokeStyle = '#ffffff08'
+          ctx.lineWidth = 1
+          for (let x = 0; x <= W; x += TILE) {
+            ctx.beginPath()
+            ctx.moveTo(x, 0)
+            ctx.lineTo(x, H)
+            ctx.stroke()
+          }
+          for (let y = 0; y <= H; y += TILE) {
+            ctx.beginPath()
+            ctx.moveTo(0, y)
+            ctx.lineTo(W, y)
+            ctx.stroke()
+          }
+        }
+        function drawBrick(x, y) {
+          ctx.fillStyle = '#844132'
+          ctx.fillRect(x + 1, y + 1, 38, 38)
+          ctx.fillStyle = '#b35b42'
+          for (let yy = 3; yy < 38; yy += 18) {
+            ctx.fillRect(x + 2, y + yy, 17, 7)
+            ctx.fillRect(x + 21, y + yy, 17, 7)
+          }
+          ctx.fillStyle = '#d27b59'
+          ctx.fillRect(x + 3, y + 3, 14, 2)
+          ctx.fillRect(x + 22, y + 21, 14, 2)
+          ctx.fillStyle = '#5e302b'
+          ctx.fillRect(x + 19, y + 1, 2, 18)
+          ctx.fillRect(x + 1, y + 19, 38, 2)
+          ctx.fillRect(x + 19, y + 21, 2, 18)
+        }
+        function drawSteel(x, y) {
+          ctx.fillStyle = '#627580'
+          ctx.fillRect(x + 1, y + 1, 38, 38)
+          ctx.fillStyle = '#9eafb5'
+          ctx.fillRect(x + 4, y + 4, 32, 32)
+          ctx.fillStyle = '#72868f'
+          ctx.fillRect(x + 7, y + 7, 26, 26)
+          ctx.strokeStyle = '#d9e3e5'
+          ctx.lineWidth = 2
+          ctx.strokeRect(x + 5, y + 5, 30, 30)
+          ctx.fillStyle = '#465963'
+          for (const [a, b] of [
+            [8, 8],
+            [30, 8],
+            [8, 30],
+            [30, 30],
+          ]) {
+            ctx.beginPath()
+            ctx.arc(x + a, y + b, 2, 0, Math.PI * 2)
+            ctx.fill()
+          }
+        }
+        function drawWater(x, y, phase) {
+          ctx.fillStyle = '#14516d'
+          ctx.fillRect(x, y, 40, 40)
+          ctx.strokeStyle = '#2789a3'
+          ctx.lineWidth = 2
+          for (let i = 0; i < 3; i++) {
+            ctx.beginPath()
+            for (let px = 0; px <= 40; px += 4) {
+              const py = 9 + i * 12 + Math.sin((px + phase * 24) / 7) * 2.8
+              if (px === 0) ctx.moveTo(x + px, y + py)
+              else ctx.lineTo(x + px, y + py)
+            }
+            ctx.stroke()
+          }
+          ctx.fillStyle = '#8bd0d0'
+          ctx.fillRect(x + 8, y + 7, 7, 1)
+          ctx.fillRect(x + 27, y + 30, 6, 1)
+        }
+        function drawForest(x, y) {
+          ctx.fillStyle = '#1b3c2a'
+          ctx.fillRect(x, y, 40, 40)
+          for (const [cx, cy] of [
+            [10, 11],
+            [29, 9],
+            [18, 26],
+            [34, 30],
+          ]) {
+            ctx.fillStyle = '#245739'
+            ctx.beginPath()
+            ctx.arc(x + cx, y + cy, 8, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.fillStyle = '#397849'
+            ctx.beginPath()
+            ctx.arc(x + cx - 2, y + cy - 3, 4, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.fillStyle = '#8eb16d'
+            ctx.fillRect(x + cx - 4, y + cy - 5, 2, 2)
+          }
+        }
+        function drawIce(x, y) {
+          ctx.fillStyle = '#607f87'
+          ctx.fillRect(x, y, 40, 40)
+          ctx.fillStyle = '#96b9bb'
+          ctx.fillRect(x + 3, y + 3, 34, 34)
+          ctx.strokeStyle = '#d4eddf66'
+          ctx.lineWidth = 2
+          ctx.beginPath()
+          ctx.moveTo(x + 7, y + 32)
+          ctx.lineTo(x + 30, y + 7)
+          ctx.moveTo(x + 20, y + 36)
+          ctx.lineTo(x + 36, y + 20)
+          ctx.stroke()
+        }
+        function drawBase() {
+          const x = 7 * TILE,
+            y = 14 * TILE
+          ctx.fillStyle = '#263a37'
+          ctx.fillRect(x, y, 80, 40)
+          ctx.fillStyle = baseAlive ? '#d7c66e' : '#534b3a'
+          ctx.fillRect(x + 25, y + 13, 30, 22)
+          ctx.fillStyle = baseAlive ? '#f4e7a0' : '#766b50'
+          ctx.beginPath()
+          ctx.moveTo(x + 18, y + 14)
+          ctx.lineTo(x + 40, y + 2)
+          ctx.lineTo(x + 62, y + 14)
+          ctx.closePath()
+          ctx.fill()
+          ctx.fillStyle = '#24342f'
+          ctx.fillRect(x + 35, y + 19, 10, 16)
+          if (!baseAlive) {
+            ctx.strokeStyle = '#e7784c'
+            ctx.lineWidth = 4
+            ctx.beginPath()
+            ctx.moveTo(x + 12, y + 6)
+            ctx.lineTo(x + 68, y + 34)
+            ctx.moveTo(x + 68, y + 6)
+            ctx.lineTo(x + 12, y + 34)
+            ctx.stroke()
+          }
+        }
+        function drawTerrain(phase) {
+          for (let y = 0; y < ROWS; y++)
+            for (let x = 0; x < COLS; x++) {
+              const t = grid[y][x],
+                px = x * TILE,
+                py = y * TILE
+              if (t === 1) drawBrick(px, py)
+              else if (t === 2) drawSteel(px, py)
+              else if (t === 3) drawWater(px, py, phase)
+              else if (t === 5) drawIce(px, py)
+            }
+          drawBase()
+        }
+        function drawTank(t) {
+          if (t.team === 'player' && t.invuln > 0 && Math.floor(gameTime * 12) % 2 === 0) return
+          ctx.save()
+          ctx.translate(t.x, t.y)
+          ctx.rotate((t.dir * Math.PI) / 2)
+          const bob = Math.sin(t.moveAnim) * 1.1
+          ctx.translate(0, bob)
+          // Tracks
+          ctx.fillStyle = '#172027'
+          ctx.fillRect(-15, -14, 8, 28)
+          ctx.fillRect(7, -14, 8, 28)
+          ctx.fillStyle = '#55636a'
+          for (let y = -11; y <= 10; y += 7) {
+            ctx.fillRect(-14, y, 6, 3)
+            ctx.fillRect(8, y, 6, 3)
+          }
+          // Hull
+          ctx.fillStyle = t.dark
+          ctx.fillRect(-10, -13, 20, 26)
+          ctx.fillStyle = t.color
+          ctx.fillRect(-8, -11, 16, 22)
+          ctx.fillStyle = '#ffffff27'
+          ctx.fillRect(-7, -10, 3, 19)
+          // Rear engine details
+          ctx.fillStyle = t.dark
+          ctx.fillRect(-6, 6, 12, 4)
+          // Turret and barrel
+          ctx.fillStyle = '#1c272d'
+          ctx.fillRect(-4, -21, 8, 17)
+          ctx.fillStyle = t.color
+          ctx.fillRect(-3, -22, 6, 17)
+          ctx.fillStyle = t.dark
+          ctx.beginPath()
+          ctx.arc(0, 0, 7, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.fillStyle = t.color
+          ctx.beginPath()
+          ctx.arc(0, 0, 5, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.fillStyle = '#ffffff55'
+          ctx.fillRect(-2, -18, 2, 11)
+          if (t.kind === 'armor') {
+            ctx.strokeStyle = '#dce6e8'
+            ctx.lineWidth = 2
+            ctx.strokeRect(-10, -13, 20, 26)
+          }
+          if (t.kind === 'power') {
+            ctx.fillStyle = '#ffe99b'
+            ctx.fillRect(-2, 8, 4, 3)
+          }
+          ctx.restore()
+          if (t.team === 'enemy' && t.hp > 1) {
+            ctx.fillStyle = '#17232a'
+            ctx.fillRect(t.x - 14, t.y - 21, 28, 4)
+            ctx.fillStyle = '#d9e7e8'
+            ctx.fillRect(t.x - 13, t.y - 20, 26 * (t.hp / t.maxHp), 2)
+          }
+        }
+        function drawBullets() {
+          for (const b of bullets) {
+            ctx.fillStyle = b.owner === 'player' ? '#ffdf83' : '#ff8465'
+            ctx.shadowColor = ctx.fillStyle
+            ctx.shadowBlur = 8
+            ctx.beginPath()
+            ctx.arc(b.x, b.y, 4, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.shadowBlur = 0
+          }
+        }
+        function drawPickups() {
+          for (const p of pickups) {
+            const pulse = 1 + Math.sin(p.blink) * 0.12
+            ctx.save()
+            ctx.translate(p.x, p.y)
+            ctx.scale(pulse, pulse)
+            ctx.shadowColor = '#ffe27a'
+            ctx.shadowBlur = 13
+            ctx.fillStyle = '#f6d66e'
+            ctx.beginPath()
+            for (let i = 0; i < 10; i++) {
+              const a = -Math.PI / 2 + (i * Math.PI) / 5,
+                r = i % 2 === 0 ? 13 : 6.5
+              const xx = Math.cos(a) * r,
+                yy = Math.sin(a) * r
+              if (i === 0) ctx.moveTo(xx, yy)
+              else ctx.lineTo(xx, yy)
+            }
+            ctx.closePath()
+            ctx.fill()
+            ctx.shadowBlur = 0
+            ctx.restore()
+          }
+        }
+        function drawParticles() {
+          for (const p of particles) {
+            ctx.globalAlpha = Math.max(0, p.life / p.max)
+            ctx.fillStyle = p.color
+            ctx.fillRect(p.x, p.y, p.size, p.size)
+          }
+          ctx.globalAlpha = 1
+        }
+        function drawForestOverlay() {
+          for (let y = 0; y < ROWS; y++)
+            for (let x = 0; x < COLS; x++) if (grid[y][x] === 4) drawForest(x * TILE, y * TILE)
+        }
+        function drawHudInCanvas() {
+          // Subtle scanline / vignette treatment.
+          const grad = ctx.createRadialGradient(320, 300, 190, 320, 320, 500)
+          grad.addColorStop(0, '#00000000')
+          grad.addColorStop(1, '#02080d66')
+          ctx.fillStyle = grad
+          ctx.fillRect(0, 0, W, H)
+          if (bannerTimer > 0 && banner) {
+            ctx.save()
+            ctx.globalAlpha = Math.min(1, bannerTimer * 2)
+            ctx.fillStyle = '#061017cc'
+            ctx.fillRect(160, 285, 320, 64)
+            ctx.strokeStyle = '#e4b85b'
+            ctx.lineWidth = 1
+            ctx.strokeRect(160, 285, 320, 64)
+            ctx.fillStyle = '#f5cb70'
+            ctx.textAlign = 'center'
+            ctx.font = 'bold 20px ui-monospace,monospace'
+            ctx.fillText(banner, 320, 325)
+            ctx.restore()
+          }
+        }
+        function render(now) {
+          ctx.clearRect(0, 0, W, H)
+          drawBackground()
+          if (grid.length) drawTerrain(now / 1000)
+          drawPickups()
+          drawBullets()
+          if (player) drawTank(player)
+          for (const e of enemies) drawTank(e)
+          drawForestOverlay()
+          drawParticles()
+          drawHudInCanvas()
+          if (state === 'paused') {
+            ctx.fillStyle = '#06101799'
+            ctx.fillRect(0, 0, W, H)
+            ctx.fillStyle = '#f0c46b'
+            ctx.textAlign = 'center'
+            ctx.font = 'bold 30px ui-monospace,monospace'
+            ctx.fillText('PAUSED', 320, 310)
+            ctx.fillStyle = '#c2d0d4'
+            ctx.font = '12px ui-monospace,monospace'
+            ctx.fillText('PRESS P OR TAP RESUME', 320, 340)
+          }
+        }
+        function loop(now) {
+          const dt = Math.min(0.033, Math.max(0, (now - lastFrame) / 1000 || 0))
+          lastFrame = now
+          update(dt)
+          render(now)
+          requestAnimationFrame(loop)
+        }
+        function pauseGame() {
+          if (state === 'playing') {
+            state = 'paused'
+            showOverlay(
+              'SYSTEM PAUSED',
+              'MISSION<br>ON HOLD',
+              'Your position is secure while the simulation is paused. Resume when ready.',
+              'RESUME MISSION',
+            )
+          } else if (state === 'paused') {
+            state = 'playing'
+            hideOverlay()
+          }
+        }
+        mainAction.addEventListener('click', () => {
+          if (state === 'menu' || state === 'gameover' || state === 'victory') startGame()
+          else if (state === 'paused') {
+            state = 'playing'
+            hideOverlay()
+          }
+        })
+        window.addEventListener(
+          'keydown',
+          (e) => {
+            const k = e.code
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault()
+            if (k === 'KeyP' || k === 'Escape') {
+              if (state === 'playing' || state === 'paused') pauseGame()
+              return
+            }
+            keys[k] = true
+            if ((k === 'Enter' || k === 'Space') && (state === 'menu' || state === 'gameover' || state === 'victory'))
+              startGame()
+            if (k === 'Enter' && state === 'paused') pauseGame()
+          },
+          { passive: false },
+        )
+        window.addEventListener('keyup', (e) => {
+          keys[e.code] = false
+        })
+        window.addEventListener('blur', () => {
+          keys = Object.create(null)
+          touchDirection = null
+          touchFiring = false
+          if (state === 'playing') pauseGame()
+        })
+        document.querySelectorAll('[data-dir]').forEach((btn) => {
+          const dir = Number(btn.dataset.dir)
+          const down = (e) => {
+            e.preventDefault()
+            touchDirection = dir
+            btn.classList.add('pressed')
+            try {
+              btn.setPointerCapture(e.pointerId)
+            } catch (_) {}
+          }
+          const up = (e) => {
+            e.preventDefault()
+            if (touchDirection === dir) touchDirection = null
+            btn.classList.remove('pressed')
+          }
+          btn.addEventListener('pointerdown', down)
+          btn.addEventListener('pointerup', up)
+          btn.addEventListener('pointercancel', up)
+          btn.addEventListener('lostpointercapture', up)
+        })
+        $('pause-button').addEventListener('click', () => {
+          if (state === 'playing' || state === 'paused') pauseGame()
+        })
+        const fireButton = $('fire-button')
+        fireButton.addEventListener('pointerdown', (e) => {
+          e.preventDefault()
+          touchFiring = true
+          fireButton.classList.add('pressed')
+          try {
+            fireButton.setPointerCapture(e.pointerId)
+          } catch (_) {}
+        })
+        const releaseFire = (e) => {
+          e.preventDefault()
+          touchFiring = false
+          fireButton.classList.remove('pressed')
+        }
+        fireButton.addEventListener('pointerup', releaseFire)
+        fireButton.addEventListener('pointercancel', releaseFire)
+        fireButton.addEventListener('lostpointercapture', releaseFire)
+        // Initial title screen and animation loop.
+        grid = buildLevel(1)
+        updateHud()
+        showOverlay(
+          'SECTOR 01 · TANK DEFENSE',
+          'IRON<br>FRONT',
+          'Hold the line. Destroy all hostile tanks and protect your command base. Brick walls can be blasted apart; steel cannot.',
+          'START MISSION',
+        )
+        requestAnimationFrame(loop)
+      })()
+    </script>
+  </body>
+</html>

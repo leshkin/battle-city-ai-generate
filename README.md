@@ -1,4 +1,4 @@
-# Comparison of AI models for creating an analogue of the game Battle City (1985)
+# Benchmarking AI models on building a Battle City (1985) game remake
 
 ## Initial conditions
 

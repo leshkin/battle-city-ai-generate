@@ -1,0 +1,945 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+    <title>Tank Battle</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #1a1a1a;
+        overflow: hidden;
+        overscroll-behavior: none;
+        font-family: monospace;
+        -webkit-user-select: none;
+        user-select: none;
+        touch-action: none;
+      }
+      #wrap {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+      }
+      #hud {
+        color: #e8c000;
+        font-size: 13px;
+        display: flex;
+        gap: 14px;
+        padding: 4px 0;
+        letter-spacing: 1px;
+      }
+      canvas {
+        background: #000;
+        image-rendering: pixelated;
+        border: 2px solid #444;
+      }
+      #touch {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        display: none;
+      }
+      #stick {
+        position: absolute;
+        left: 14px;
+        bottom: 18px;
+        width: 112px;
+        height: 112px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.07);
+        border: 2px solid rgba(255, 255, 255, 0.25);
+        pointer-events: auto;
+      }
+      #knob {
+        position: absolute;
+        left: 36px;
+        top: 36px;
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.35);
+      }
+      #fire {
+        position: absolute;
+        right: 16px;
+        bottom: 28px;
+        width: 86px;
+        height: 86px;
+        border-radius: 50%;
+        background: rgba(232, 64, 64, 0.3);
+        border: 2px solid rgba(255, 120, 120, 0.5);
+        color: #fff;
+        font: bold 15px monospace;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="wrap">
+      <div id="hud">
+        <span id="hScore">SCORE 0</span><span id="hStage">STAGE 1</span> <span id="hLives">LIVES 3</span
+        ><span id="hEn">ENEMIES 0</span>
+      </div>
+      <canvas id="game"></canvas>
+    </div>
+    <div id="touch">
+      <div id="stick"><div id="knob"></div></div>
+      <div id="fire">FIRE</div>
+    </div>
+    <script>
+      'use strict'
+      const TILE = 32,
+        COLS = 13,
+        ROWS = 13,
+        W = COLS * TILE,
+        H = ROWS * TILE
+      const canvas = document.getElementById('game'),
+        ctx = canvas.getContext('2d')
+      const hud = {
+        score: document.getElementById('hScore'),
+        stage: document.getElementById('hStage'),
+        lives: document.getElementById('hLives'),
+        en: document.getElementById('hEn'),
+      }
+      const DIRS = [
+        [0, -1],
+        [1, 0],
+        [0, 1],
+        [-1, 0],
+      ] // up, right, down, left
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2)
+        const s = Math.max(200, Math.min(window.innerWidth - 8, window.innerHeight - 56, 560))
+        canvas.style.width = s + 'px'
+        canvas.style.height = s + 'px'
+        canvas.width = W * dpr
+        canvas.height = H * dpr
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      }
+      addEventListener('resize', resize)
+      resize()
+      addEventListener('contextmenu', (e) => e.preventDefault())
+
+      // ---------- sound (tiny beeps via WebAudio) ----------
+      let AC = null
+      function snd(freq, dur = 0.08, type = 'square', vol = 0.12) {
+        try {
+          AC = AC || new (window.AudioContext || window.webkitAudioContext)()
+          if (AC.state === 'suspended') AC.resume()
+          const o = AC.createOscillator(),
+            g = AC.createGain()
+          o.type = type
+          o.frequency.value = freq
+          g.gain.value = vol
+          o.connect(g)
+          g.connect(AC.destination)
+          o.start()
+          g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + dur)
+          o.stop(AC.currentTime + dur)
+        } catch (e) {}
+      }
+
+      // ---------- levels ----------
+      const LEVELS = [
+        [
+          '.............',
+          '.B.B.B.B.B.B.',
+          '.B.B.B.B.B.B.',
+          '.B.B.SSS.B.B.',
+          '.B.B.S.S.B.B.',
+          '.....S.S.....',
+          'SS.B.....B.SS',
+          '.....S.S.....',
+          '.B.B.S.S.B.B.',
+          '.B.B.SSS.B.B.',
+          '.....B.B.....',
+          '.............',
+          '.............',
+        ],
+        [
+          '....S...S....',
+          '.BB.....BB...',
+          '.BB.SS...BB..',
+          '....S....S.S.',
+          '..B....S.....',
+          'SS.BB.B..B.SS',
+          '......S......',
+          '.B...SSS...B.',
+          '.B.B.....B.B.',
+          '.B.BB.S.BB.B.',
+          '....S...S....',
+          '.............',
+          '.............',
+        ],
+        [
+          'BBB.......BBB',
+          '..B.BB.BB.B..',
+          '....S...S....',
+          'SS..B...B..SS',
+          '....B...B....',
+          '..B.SSSSS.B..',
+          '..B.S...S.B..',
+          '....S.B.S....',
+          'BB..B...B..BB',
+          '......B......',
+          '.B.BB...BB.B.',
+          '.............',
+          '.............',
+        ],
+      ]
+      // level 3 row 0 is cleared for enemy spawns below; loader pads/truncates rows anyway
+      LEVELS[2][0] = '.............'
+
+      // ---------- state ----------
+      let state = 'menu' // menu | play | clear | over
+      let grid = [],
+        tanks = [],
+        bullets = [],
+        booms = [],
+        powers = []
+      let stage = 1,
+        score = 0,
+        lives = 3,
+        player = null
+      let spawnQueue = 0,
+        spawnCount = 0,
+        spawnTimer = 0,
+        baseAlive = true
+      let time = 0,
+        clearTimer = 0,
+        overTimer = 0,
+        introTimer = 0,
+        lastScore = 0
+
+      const TYPES = [
+        { speed: 40, hp: 1, color: '#9aa0a6', score: 100 },
+        { speed: 75, hp: 1, color: '#5ec8de', score: 200 },
+        { speed: 40, hp: 3, color: '#d05a5a', score: 400 },
+      ]
+      const spawnPts = [
+        [0, 0],
+        [6, 0],
+        [12, 0],
+      ]
+
+      // ---------- helpers ----------
+      function overlapRect(x, y, w, h, t) {
+        return x < t.x + t.w && t.x < x + w && y < t.y + t.h && t.y < y + h
+      }
+      function canPlace(x, y, s, self) {
+        if (x < 0 || y < 0 || x + s > W || y + s > H) return false
+        const c0 = Math.max(0, (x / TILE) | 0),
+          c1 = Math.min(COLS - 1, ((x + s - 1) / TILE) | 0)
+        const r0 = Math.max(0, (y / TILE) | 0),
+          r1 = Math.min(ROWS - 1, ((y + s - 1) / TILE) | 0)
+        for (let r = r0; r <= r1; r++)
+          for (let c = c0; c <= c1; c++) {
+            const t = grid[r][c]
+            if (t === 1 || t === 2 || t === 3 || t === 5) return false
+          }
+        for (const t of tanks) {
+          if (t === self || t.dead) continue
+          if (overlapRect(x, y, s, s, t)) return false
+        }
+        return true
+      }
+      function makeTank(x, y, dir, isPlayer) {
+        return {
+          x,
+          y,
+          w: 30,
+          h: 30,
+          dir,
+          speed: 75,
+          size: 30,
+          isPlayer,
+          dead: false,
+          cool: 0,
+          shield: 2,
+          flash: 0,
+          ai: 0,
+          shoot: 0,
+          type: 0,
+          bonus: false,
+          hp: 1,
+          score: 0,
+          color: '#9aa0a6',
+        }
+      }
+      function setDir(t, d) {
+        if (t.dir === d) return
+        const old = DIRS[t.dir],
+          nw = DIRS[d]
+        if (old[0] !== nw[0]) {
+          if (nw[0] !== 0) {
+            const s = Math.round(t.y / 8) * 8
+            if (canPlace(t.x, s, t.size, t)) t.y = s
+          } else {
+            const s = Math.round(t.x / 8) * 8
+            if (canPlace(s, t.y, t.size, t)) t.x = s
+          }
+        }
+        t.dir = d
+      }
+      function tryMove(t, dt) {
+        const d = DIRS[t.dir]
+        const nx = t.x + d[0] * t.speed * dt,
+          ny = t.y + d[1] * t.speed * dt
+        if (canPlace(nx, ny, t.size, t)) {
+          t.x = nx
+          t.y = ny
+          return true
+        }
+        if (d[0] !== 0) {
+          const sy = Math.round(t.y / 8) * 8
+          if (sy !== t.y && canPlace(nx, sy, t.size, t)) {
+            t.y = sy
+            return true
+          }
+        } else {
+          const sx = Math.round(t.x / 8) * 8
+          if (sx !== t.x && canPlace(sx, ny, t.size, t)) {
+            t.x = sx
+            return true
+          }
+        }
+        return false
+      }
+      function aimAt(e) {
+        const tgt = Math.random() < 0.5 && player && !player.dead ? player : { x: 6 * TILE, y: 11 * TILE }
+        const dx = tgt.x - e.x,
+          dy = tgt.y - e.y
+        return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0
+      }
+      function explode(x, y, big) {
+        booms.push({ x, y, t: 0, dur: big ? 0.6 : 0.45, big })
+      }
+
+      // ---------- stages ----------
+      function loadStage(n) {
+        const src = LEVELS[(n - 1) % LEVELS.length]
+        grid = []
+        for (let r = 0; r < ROWS; r++) {
+          const row = ((src[r] || '') + '.............').slice(0, COLS)
+          const arr = []
+          for (let c = 0; c < COLS; c++) {
+            const ch = row[c]
+            arr.push(ch === 'B' ? 1 : ch === 'S' ? 2 : ch === 'W' ? 3 : ch === 'T' ? 4 : 0)
+          }
+          grid.push(arr)
+        }
+        grid[11][5] = 2
+        grid[11][7] = 2
+        grid[12][5] = 2
+        grid[12][7] = 2
+        grid[12][6] = 5
+        tanks = []
+        bullets = []
+        booms = []
+        powers = []
+        baseAlive = true
+        starLevel = 0
+        spawnQueue = Math.min(6 + n * 2, 14)
+        spawnCount = 0
+        spawnTimer = 2
+        player = makeTank(4 * TILE + 1, 12 * TILE + 1, 0, true)
+        tanks.push(player)
+        introTimer = 1.6
+        state = 'play'
+        updateHud()
+      }
+      function startGame() {
+        score = 0
+        lives = 3
+        stage = 1
+        loadStage(1)
+      }
+      function gameOver() {
+        state = 'over'
+        overTimer = 2.5
+        lastScore = score
+        snd(90, 0.8, 'sawtooth', 0.25)
+      }
+
+      // ---------- enemies ----------
+      function spawnEnemy() {
+        if (spawnQueue <= 0) return
+        const pts = spawnPts.filter((p) => {
+          const x = p[0] * TILE + 1,
+            y = p[1] * TILE + 1
+          return tanks.every((t) => t.dead || !overlapRect(x, y, 30, 30, t))
+        })
+        if (!pts.length) return
+        const p = pts[Math.floor(Math.random() * pts.length)]
+        spawnQueue--
+        spawnCount++
+        let type = 0
+        const r = Math.random()
+        if (stage > 1 && r < 0.25) type = 2
+        else if (r < 0.55) type = 1
+        const e = makeTank(p[0] * TILE + 1, p[1] * TILE + 1, 2, false)
+        const tp = TYPES[type]
+        e.speed = tp.speed
+        e.hp = tp.hp
+        e.color = tp.color
+        e.score = tp.score
+        e.type = type
+        e.bonus = spawnCount % 4 === 3
+        e.ai = Math.random()
+        e.shoot = 0.6 + Math.random() * 1.5
+        e.shield = 0.8
+        tanks.push(e)
+      }
+      function dropPower(x, y) {
+        const types = ['star', 'grenade', 'life', 'shield']
+        powers.push({ x: x - 14, y: y - 14, type: types[Math.floor(Math.random() * 4)], t: 15 })
+      }
+
+      // ---------- combat ----------
+      let starLevel = 0
+      function fire(t) {
+        const d = DIRS[t.dir]
+        const cx = t.x + 15 + d[0] * 15,
+          cy = t.y + 15 + d[1] * 15
+        const speed = t.isPlayer ? (starLevel >= 1 ? 300 : 220) : 160
+        const power = t.isPlayer ? (starLevel >= 2 ? 2 : 1) : 1
+        bullets.push({
+          x: cx - 2,
+          y: cy - 2,
+          w: 4,
+          h: 4,
+          dx: d[0] * speed,
+          dy: d[1] * speed,
+          power,
+          owner: t,
+          isPlayer: t.isPlayer,
+          dead: false,
+        })
+        snd(t.isPlayer ? 880 : 440, 0.05, 'square', 0.07)
+      }
+      function killPlayer() {
+        if (player.shield > 0) return
+        explode(player.x + 15, player.y + 15, false)
+        player.dead = true
+        lives--
+        snd(100, 0.4, 'sawtooth', 0.2)
+        if (lives <= 0) {
+          gameOver()
+          return
+        }
+        starLevel = Math.max(0, starLevel - 1)
+        player = makeTank(4 * TILE + 1, 12 * TILE + 1, 0, true)
+        tanks.push(player)
+      }
+      function rectHit(a, b) {
+        return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+      }
+
+      function hitTest(b) {
+        const c0 = Math.max(0, Math.floor(b.x / TILE)),
+          c1 = Math.min(COLS - 1, Math.floor((b.x + b.w - 1) / TILE))
+        const r0 = Math.max(0, Math.floor(b.y / TILE)),
+          r1 = Math.min(ROWS - 1, Math.floor((b.y + b.h - 1) / TILE))
+        let hit = false
+        for (let r = r0; r <= r1; r++)
+          for (let c = c0; c <= c1; c++) {
+            const t = grid[r][c]
+            if (t === 1) {
+              grid[r][c] = 0
+              hit = true
+            } else if (t === 2) {
+              if (b.power >= 2) {
+                grid[r][c] = 0
+              }
+              hit = true
+            } else if (t === 5) {
+              if (baseAlive) {
+                baseAlive = false
+                explode(6 * TILE + 16, 12 * TILE + 16, true)
+                gameOver()
+              }
+              hit = true
+            }
+          }
+        if (hit) {
+          b.dead = true
+          explode(b.x + 2, b.y + 2, false)
+          return
+        }
+        for (const o of bullets) {
+          if (o === b || o.dead || o.isPlayer === b.isPlayer) continue
+          if (rectHit(b, o)) {
+            b.dead = true
+            o.dead = true
+            explode(b.x + 2, b.y + 2, false)
+          }
+        }
+        for (const t of tanks) {
+          if (t.dead || t.isPlayer === b.isPlayer) continue
+          if (!rectHit(b, t)) continue
+          b.dead = true
+          if (t.shield > 0) return
+          if (t.isPlayer) {
+            killPlayer()
+            return
+          }
+          t.hp--
+          if (t.hp <= 0) {
+            t.dead = true
+            explode(t.x + 15, t.y + 15, true)
+            score += t.score
+            if (t.bonus) dropPower(t.x + 15, t.y + 15)
+            snd(120, 0.25, 'sawtooth', 0.2)
+          } else {
+            t.flash = 0.15
+            snd(200, 0.08, 'square', 0.08)
+          }
+          return
+        }
+      }
+
+      // ---------- input ----------
+      const keys = { up: false, down: false, left: false, right: false, fire: false }
+      addEventListener('keydown', (e) => {
+        const k = e.key.toLowerCase()
+        if (k === 'arrowup' || k === 'w') keys.up = true
+        if (k === 'arrowdown' || k === 's') keys.down = true
+        if (k === 'arrowleft' || k === 'a') keys.left = true
+        if (k === 'arrowright' || k === 'd') keys.right = true
+        if (k === ' ' || k === 'j' || k === 'enter') {
+          if (state !== 'play') startGame()
+          else keys.fire = true
+          e.preventDefault()
+        }
+        if (k.startsWith('arrow')) e.preventDefault()
+      })
+      addEventListener('keyup', (e) => {
+        const k = e.key.toLowerCase()
+        if (k === 'arrowup' || k === 'w') keys.up = false
+        if (k === 'arrowdown' || k === 's') keys.down = false
+        if (k === 'arrowleft' || k === 'a') keys.left = false
+        if (k === 'arrowright' || k === 'd') keys.right = false
+        if (k === ' ' || k === 'j' || k === 'enter') keys.fire = false
+      })
+      canvas.addEventListener('pointerdown', () => {
+        if (state !== 'play') startGame()
+      })
+
+      // mobile controls
+      const touchUI = document.getElementById('touch')
+      if ('ontouchstart' in window || navigator.maxTouchPoints > 0) touchUI.style.display = 'block'
+      let joyDir = -1,
+        joyId = null,
+        fireHeld = false
+      const stick = document.getElementById('stick'),
+        knob = document.getElementById('knob'),
+        fireBtn = document.getElementById('fire')
+      let joyCx = 0,
+        joyCy = 0
+      function stickMove(e) {
+        const dx = e.clientX - joyCx,
+          dy = e.clientY - joyCy
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+          joyDir = -1
+          return
+        }
+        joyDir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0
+        knob.style.left = 36 + Math.max(-34, Math.min(34, dx * 0.45)) + 'px'
+        knob.style.top = 36 + Math.max(-34, Math.min(34, dy * 0.45)) + 'px'
+      }
+      stick.addEventListener('pointerdown', (e) => {
+        joyId = e.pointerId
+        const r = stick.getBoundingClientRect()
+        joyCx = r.left + r.width / 2
+        joyCy = r.top + r.height / 2
+        stickMove(e)
+        e.preventDefault()
+      })
+      stick.addEventListener('pointermove', (e) => {
+        if (e.pointerId === joyId) stickMove(e)
+      })
+      ;['pointerup', 'pointercancel'].forEach((ev) =>
+        stick.addEventListener(ev, (e) => {
+          if (e.pointerId === joyId) {
+            joyId = null
+            joyDir = -1
+            knob.style.left = '36px'
+            knob.style.top = '36px'
+          }
+        }),
+      )
+      fireBtn.addEventListener('pointerdown', (e) => {
+        fireHeld = true
+        if (state !== 'play') startGame()
+        e.preventDefault()
+      })
+      ;['pointerup', 'pointercancel'].forEach((ev) => fireBtn.addEventListener(ev, () => (fireHeld = false)))
+
+      // ---------- update ----------
+      function update(dt) {
+        time += dt
+        for (const b of booms) b.t += dt
+        booms = booms.filter((b) => b.t < b.dur)
+        powers = powers.filter((p) => (p.t -= dt) > 0)
+
+        if (state === 'clear') {
+          clearTimer -= dt
+          if (clearTimer <= 0) {
+            stage++
+            loadStage(stage)
+          }
+          return
+        }
+        if (state === 'over') {
+          overTimer -= dt
+          if (overTimer <= 0) state = 'menu'
+          return
+        }
+        if (state !== 'play') return
+        if (introTimer > 0) {
+          introTimer -= dt
+          return
+        }
+
+        spawnTimer -= dt
+        if (spawnTimer <= 0 && spawnQueue > 0) {
+          spawnEnemy()
+          spawnTimer = Math.max(1.4, 4 - stage * 0.4)
+        }
+
+        if (player && !player.dead) {
+          player.shield = Math.max(0, player.shield - dt)
+          let d = -1
+          if (joyDir >= 0) d = joyDir
+          else if (keys.up) d = 0
+          else if (keys.down) d = 2
+          else if (keys.left) d = 3
+          else if (keys.right) d = 1
+          if (d >= 0) {
+            setDir(player, d)
+            tryMove(player, dt)
+          }
+          player.cool -= dt
+          const maxB = starLevel >= 2 ? 2 : 1
+          const mine = bullets.filter((b) => b.owner === player && !b.dead).length
+          if ((keys.fire || fireHeld) && player.cool <= 0 && mine < maxB) {
+            fire(player)
+            player.cool = 0.32
+          }
+        }
+        for (const e of tanks) {
+          if (e.dead || e.isPlayer) continue
+          e.shield = Math.max(0, e.shield - dt)
+          if (e.shield > 0) continue
+          e.ai -= dt
+          const moved = tryMove(e, dt)
+          if (!moved || e.ai <= 0) {
+            setDir(e, Math.random() < 0.35 ? aimAt(e) : Math.floor(Math.random() * 4))
+            e.ai = 0.4 + Math.random() * 1.6
+          }
+          e.shoot -= dt
+          if (e.shoot <= 0) {
+            e.shoot = 0.6 + Math.random() * 1.8
+            const mine = bullets.filter((b) => b.owner === e && !b.dead).length
+            if (mine < 1) fire(e)
+          }
+        }
+        for (const b of bullets) {
+          if (b.dead) continue
+          const len = Math.abs(b.dx) + Math.abs(b.dy)
+          const n = Math.max(1, Math.ceil((len * dt) / 6))
+          for (let i = 0; i < n && !b.dead; i++) {
+            b.x += (b.dx * dt) / n
+            b.y += (b.dy * dt) / n
+            hitTest(b)
+          }
+          if (b.x < -10 || b.y < -10 || b.x > W + 10 || b.y > H + 10) b.dead = true
+        }
+        for (const t of tanks) if (t.flash > 0) t.flash -= dt
+        // power-ups
+        if (player && !player.dead)
+          for (const p of powers) {
+            if (rectHit({ x: player.x, y: player.y, w: player.size, h: player.size }, p)) {
+              p.t = 0
+              snd(660, 0.15, 'triangle', 0.2)
+              if (p.type === 'star') starLevel = Math.min(3, starLevel + 1)
+              else if (p.type === 'life') lives++
+              else if (p.type === 'shield') player.shield = 10
+              else {
+                // grenade: destroy all enemies
+                for (const e of tanks)
+                  if (!e.isPlayer && !e.dead) {
+                    e.dead = true
+                    explode(e.x + 15, e.y + 15, true)
+                    score += e.score
+                  }
+                snd(140, 0.4, 'sawtooth', 0.25)
+              }
+            }
+          }
+        if (tanks.some((t) => t.dead)) tanks = tanks.filter((t) => !t.dead)
+        bullets = bullets.filter((b) => !b.dead)
+        if (state === 'play' && spawnQueue === 0 && !tanks.some((t) => !t.isPlayer)) {
+          state = 'clear'
+          clearTimer = 2
+          snd(660, 0.4, 'square', 0.2)
+        }
+        updateHud()
+      }
+
+      // ---------- render ----------
+      function drawTiles() {
+        for (let r = 0; r < ROWS; r++)
+          for (let c = 0; c < COLS; c++) {
+            const t = grid[r][c]
+            if (!t || t === 4) continue
+            const x = c * TILE,
+              y = r * TILE
+            if (t === 1) {
+              ctx.fillStyle = '#b04a20'
+              ctx.fillRect(x, y, TILE, TILE)
+              ctx.fillStyle = '#7a2a10'
+              ctx.fillRect(x, y + 8, TILE, 2)
+              ctx.fillRect(x, y + 16, TILE, 2)
+              ctx.fillRect(x, y + 24, TILE, 2)
+              ctx.fillRect(x + 16, y, 2, 8)
+              ctx.fillRect(x + 8, y + 8, 2, 8)
+              ctx.fillRect(x + 24, y + 8, 2, 8)
+              ctx.fillRect(x + 16, y + 16, 2, 8)
+              ctx.fillRect(x + 8, y + 24, 2, 8)
+            } else if (t === 2) {
+              ctx.fillStyle = '#8d8d8d'
+              ctx.fillRect(x, y, TILE, TILE)
+              ctx.fillStyle = '#d9d9d9'
+              ctx.fillRect(x + 6, y + 6, 20, 20)
+              ctx.fillStyle = '#8d8d8d'
+              ctx.fillRect(x + 13, y + 13, 6, 6)
+            } else if (t === 3) {
+              const ph = Math.floor(time * 2) % 2
+              ctx.fillStyle = ph ? '#1c4a92' : '#2157a8'
+              ctx.fillRect(x, y, TILE, TILE)
+              ctx.fillStyle = ph ? '#4a7cd0' : '#3a6cc0'
+              for (let i = 0; i < 3; i++) ctx.fillRect(x + ((i * 11 + (ph ? 5 : 0)) % 26), y + 6 + i * 9, 7, 3)
+            }
+          }
+      }
+      function drawBase() {
+        const x = 6 * TILE,
+          y = 12 * TILE
+        if (!baseAlive) {
+          ctx.fillStyle = '#555'
+          ctx.fillRect(x + 2, y + 10, 28, 20)
+          ctx.fillStyle = '#777'
+          ctx.fillRect(x + 6, y + 6, 8, 8)
+          ctx.fillRect(x + 18, y + 12, 6, 6)
+          return
+        }
+        ctx.fillStyle = '#c8c8c8'
+        ctx.beginPath()
+        ctx.moveTo(x + 16, y + 4)
+        ctx.lineTo(x + 26, y + 10)
+        ctx.lineTo(x + 22, y + 14)
+        ctx.lineTo(x + 26, y + 18)
+        ctx.lineTo(x + 18, y + 20)
+        ctx.lineTo(x + 16, y + 28)
+        ctx.lineTo(x + 14, y + 20)
+        ctx.lineTo(x + 6, y + 18)
+        ctx.lineTo(x + 10, y + 14)
+        ctx.lineTo(x + 6, y + 10)
+        ctx.closePath()
+        ctx.fill()
+        ctx.fillStyle = '#404040'
+        ctx.fillRect(x + 14, y + 10, 4, 6)
+      }
+      function drawTank(t) {
+        if (t.dead) return
+        ctx.save()
+        ctx.translate(t.x + 15, t.y + 15)
+        ctx.rotate((t.dir * Math.PI) / 2)
+        ctx.translate(-15, -15)
+        const col = t.isPlayer ? '#e8c000' : t.color
+        ctx.fillStyle = '#333'
+        ctx.fillRect(0, 0, 6, 30)
+        ctx.fillRect(24, 0, 6, 30)
+        ctx.fillStyle = '#555'
+        for (let i = 2; i < 30; i += 6) {
+          ctx.fillRect(0, i, 6, 3)
+          ctx.fillRect(24, i, 6, 3)
+        }
+        ctx.fillStyle = col
+        ctx.fillRect(6, 6, 18, 20)
+        ctx.fillStyle = 'rgba(0,0,0,.25)'
+        ctx.fillRect(6, 6, 18, 4)
+        ctx.fillStyle = col
+        ctx.fillRect(10, 10, 10, 10)
+        ctx.fillStyle = '#222'
+        ctx.fillRect(13, -1, 4, 13)
+        ctx.fillStyle = 'rgba(255,255,255,.35)'
+        ctx.fillRect(8, 20, 4, 4)
+        ctx.restore()
+        if (t.flash > 0) {
+          ctx.fillStyle = 'rgba(255,255,255,.6)'
+          ctx.fillRect(t.x, t.y, 30, 30)
+        }
+        if (t.bonus && Math.floor(time * 6) % 2) {
+          ctx.fillStyle = 'rgba(255,60,60,.45)'
+          ctx.fillRect(t.x, t.y, 30, 30)
+        }
+        if (t.shield > 0 && Math.floor(time * 10) % 2) {
+          ctx.strokeStyle = 'rgba(120,200,255,.9)'
+          ctx.lineWidth = 2
+          ctx.strokeRect(t.x - 2, t.y - 2, 34, 34)
+        }
+      }
+      function drawPowers() {
+        for (const p of powers) {
+          if (Math.floor(time * 5) % 2) continue
+          const x = p.x,
+            y = p.y
+          ctx.fillStyle = '#1a1a1a'
+          ctx.fillRect(x, y, 28, 28)
+          ctx.strokeStyle = '#f0d040'
+          ctx.lineWidth = 2
+          ctx.strokeRect(x + 2, y + 2, 24, 24)
+          ctx.fillStyle = '#f0d040'
+          if (p.type === 'star') {
+            ctx.beginPath()
+            for (let i = 0; i < 10; i++) {
+              const a = -Math.PI / 2 + (i * Math.PI) / 5,
+                rr = i % 2 ? 5 : 11
+              const px = x + 14 + Math.cos(a) * rr,
+                py = y + 15 + Math.sin(a) * rr
+              i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)
+            }
+            ctx.closePath()
+            ctx.fill()
+          } else if (p.type === 'grenade') {
+            ctx.fillRect(x + 9, y + 6, 10, 6)
+            ctx.fillRect(x + 11, y + 12, 6, 10)
+          } else if (p.type === 'life') {
+            ctx.fillRect(x + 6, y + 16, 16, 8)
+            ctx.fillRect(x + 11, y + 10, 6, 6)
+            ctx.fillRect(x + 12, y + 4, 4, 6)
+          } else {
+            ctx.beginPath()
+            ctx.arc(x + 14, y + 14, 9, 0, 7)
+            ctx.fill()
+            ctx.fillStyle = '#1a1a1a'
+            ctx.fillRect(x + 12, y + 8, 4, 12)
+          }
+        }
+      }
+      function drawBooms() {
+        for (const b of booms) {
+          const p = b.t / b.dur,
+            rr = (b.big ? 30 : 16) * (0.4 + p)
+          ctx.fillStyle = `rgba(255,200,60,${1 - p})`
+          ctx.beginPath()
+          ctx.arc(b.x, b.y, rr, 0, 7)
+          ctx.fill()
+          ctx.fillStyle = `rgba(255,90,20,${(1 - p) * 0.7})`
+          ctx.beginPath()
+          ctx.arc(b.x, b.y, rr * 0.6, 0, 7)
+          ctx.fill()
+          ctx.fillStyle = `rgba(255,255,255,${(1 - p) * 0.5})`
+          ctx.beginPath()
+          ctx.arc(b.x, b.y, rr * 0.3, 0, 7)
+          ctx.fill()
+        }
+      }
+      function drawOverlay() {
+        ctx.textAlign = 'center'
+        if (state === 'menu') {
+          ctx.fillStyle = 'rgba(0,0,0,.65)'
+          ctx.fillRect(0, 0, W, H)
+          ctx.fillStyle = '#e8c000'
+          ctx.font = 'bold 34px monospace'
+          ctx.fillText('TANK BATTLE', W / 2, H / 2 - 40)
+          ctx.fillStyle = '#fff'
+          ctx.font = '15px monospace'
+          ctx.fillText('ARROWS / WASD - MOVE   SPACE - FIRE', W / 2, H / 2 + 6)
+          ctx.fillText('PROTECT YOUR EAGLE', W / 2, H / 2 + 30)
+          if (lastScore) ctx.fillText('LAST SCORE: ' + lastScore, W / 2, H / 2 + 58)
+          if (Math.floor(time * 2) % 2) ctx.fillText('TAP OR PRESS SPACE TO START', W / 2, H / 2 + 92)
+        } else if (state === 'clear') {
+          ctx.fillStyle = 'rgba(0,0,0,.5)'
+          ctx.fillRect(0, H / 2 - 40, W, 80)
+          ctx.fillStyle = '#e8c000'
+          ctx.font = 'bold 28px monospace'
+          ctx.fillText('STAGE ' + stage + ' CLEAR', W / 2, H / 2 + 10)
+        } else if (state === 'over') {
+          ctx.fillStyle = 'rgba(0,0,0,.7)'
+          ctx.fillRect(0, 0, W, H)
+          ctx.fillStyle = '#ff4040'
+          ctx.font = 'bold 36px monospace'
+          ctx.fillText('GAME OVER', W / 2, H / 2 - 20)
+          ctx.fillStyle = '#fff'
+          ctx.font = '18px monospace'
+          ctx.fillText('SCORE: ' + score, W / 2, H / 2 + 20)
+        }
+        if (state === 'play' && introTimer > 0) {
+          ctx.fillStyle = 'rgba(0,0,0,.5)'
+          ctx.fillRect(0, H / 2 - 30, W, 60)
+          ctx.fillStyle = '#e8c000'
+          ctx.font = 'bold 28px monospace'
+          ctx.fillText('STAGE ' + stage, W / 2, H / 2 + 10)
+        }
+      }
+      function render() {
+        ctx.fillStyle = '#000'
+        ctx.fillRect(0, 0, W, H)
+        drawTiles()
+        drawBase()
+        for (const t of tanks) drawTank(t)
+        for (const b of bullets) {
+          ctx.fillStyle = b.isPlayer ? '#ffe9a0' : '#d0d0d0'
+          ctx.fillRect(b.x, b.y, 4, 4)
+        }
+        for (let r = 0; r < ROWS; r++)
+          for (let c = 0; c < COLS; c++)
+            if (grid[r][c] === 4) {
+              const x = c * TILE,
+                y = r * TILE
+              ctx.fillStyle = '#1d6b1d'
+              ctx.fillRect(x, y, TILE, TILE)
+              ctx.fillStyle = '#2e8b2e'
+              ctx.fillRect(x + 4, y + 6, 10, 8)
+              ctx.fillRect(x + 16, y + 2, 12, 10)
+              ctx.fillRect(x + 8, y + 18, 12, 10)
+              ctx.fillRect(x + 22, y + 20, 8, 8)
+            }
+        drawPowers()
+        drawBooms()
+        drawOverlay()
+      }
+
+      // ---------- HUD ----------
+      function updateHud() {
+        hud.score.textContent = 'SCORE ' + score
+        hud.stage.textContent = 'STAGE ' + stage
+        hud.lives.textContent = 'LIVES ' + Math.max(0, lives)
+        hud.en.textContent = 'ENEMIES ' + (spawnQueue + tanks.filter((t) => !t.isPlayer && !t.dead).length)
+      }
+
+      // ---------- main loop ----------
+      let last = performance.now()
+      function loop(now) {
+        const dt = Math.min((now - last) / 1000, 0.05)
+        last = now
+        update(dt)
+        render()
+        requestAnimationFrame(loop)
+      }
+      requestAnimationFrame(loop)
+    </script>
+  </body>
+</html>

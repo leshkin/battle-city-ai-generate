@@ -1,0 +1,2052 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#000000" />
+    <title>Battle City</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #000;
+        overflow: hidden;
+        overscroll-behavior: none;
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      #screen {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        image-rendering: crisp-edges;
+        image-rendering: pixelated;
+        background: #000;
+      }
+      #touchui {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        display: none;
+        z-index: 20;
+      }
+      body.touch #touchui {
+        display: block;
+      }
+      #dpad {
+        position: absolute;
+        left: max(14px, env(safe-area-inset-left, 0px));
+        bottom: max(14px, env(safe-area-inset-bottom, 0px));
+        width: 186px;
+        height: 186px;
+        pointer-events: auto;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        opacity: 0.85;
+      }
+      .db {
+        margin: 5px;
+        border-radius: 14px;
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        color: rgba(255, 255, 255, 0.5);
+        font: bold 16px monospace;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .db.on {
+        background: rgba(255, 255, 255, 0.3);
+        color: #fff;
+      }
+      #d0 {
+        grid-area: 1/2;
+      }
+      #d3 {
+        grid-area: 2/1;
+      }
+      #d1 {
+        grid-area: 2/3;
+      }
+      #d2 {
+        grid-area: 3/2;
+      }
+      #fire {
+        position: absolute;
+        right: max(16px, env(safe-area-inset-right, 0px));
+        bottom: max(30px, env(safe-area-inset-bottom, 0px));
+        width: 120px;
+        height: 120px;
+        border-radius: 50%;
+        pointer-events: auto;
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(255, 255, 255, 0.3);
+        color: rgba(255, 255, 255, 0.55);
+        font: bold 15px monospace;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #fire.on {
+        background: rgba(255, 90, 70, 0.35);
+        color: #fff;
+      }
+      #sys {
+        position: fixed;
+        top: max(8px, env(safe-area-inset-top, 0px));
+        right: max(8px, env(safe-area-inset-right, 0px));
+        display: flex;
+        gap: 8px;
+        z-index: 30;
+      }
+      #sys button {
+        width: 42px;
+        height: 34px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        color: rgba(255, 255, 255, 0.6);
+        font: bold 13px monospace;
+        border-radius: 6px;
+        touch-action: manipulation;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="screen" width="256" height="240"></canvas>
+    <div id="touchui">
+      <div id="dpad">
+        <div class="db" id="d0">^</div>
+        <div class="db" id="d3">&lt;</div>
+        <div class="db" id="d1">&gt;</div>
+        <div class="db" id="d2">v</div>
+      </div>
+      <div id="fire">FIRE</div>
+    </div>
+    <div id="sys">
+      <button id="pausebtn" aria-label="Pause">II</button>
+      <button id="mutebtn" aria-label="Sound">M</button>
+    </div>
+    <script>
+      'use strict'
+      /* Battle City style tank battle. Single HTML file, zero dependencies.
+   Desktop: Arrows/WASD move, Space fire, Enter pause/confirm, M mute.
+   Mobile: on-screen D-pad + FIRE button. 256x240 virtual screen. */
+      const W = 256,
+        H = 240,
+        FS = 208,
+        FX = 16,
+        FY = 16
+      const DIRS = [
+        [0, -1],
+        [1, 0],
+        [0, 1],
+        [-1, 0],
+      ] // up,right,down,left
+      const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
+      const irnd = (n) => (Math.random() * n) | 0
+      const rnd = (a, b) => a + Math.random() * (b - a)
+      function shuffle(a) {
+        for (let i = a.length - 1; i > 0; i--) {
+          const j = (Math.random() * (i + 1)) | 0
+          const t = a[i]
+          a[i] = a[j]
+          a[j] = t
+        }
+        return a
+      }
+      function rectHit(ax, ay, aw, ah, bx, by, bw, bh) {
+        return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by
+      }
+      function el(id) {
+        return document.getElementById(id)
+      }
+      const store = {
+        get(k, d) {
+          try {
+            const v = localStorage.getItem(k)
+            return v === null ? d : v
+          } catch (e) {
+            return d
+          }
+        },
+        set(k, v) {
+          try {
+            localStorage.setItem(k, String(v))
+          } catch (e) {}
+        },
+      }
+      const cv = el('screen'),
+        g = cv.getContext('2d')
+      g.imageSmoothingEnabled = false
+
+      /* ---------------- audio (WebAudio, all sounds synthesized) ---------------- */
+      let AC = null,
+        master = null,
+        engineOsc = null,
+        engineGain = null,
+        noiseBuf = null
+      let muted = store.get('bc_mute', '0') === '1'
+      function audioInit() {
+        if (AC) return
+        try {
+          AC = new (window.AudioContext || window.webkitAudioContext)()
+          master = AC.createGain()
+          master.gain.value = muted ? 0 : 0.55
+          master.connect(AC.destination)
+          engineOsc = AC.createOscillator()
+          engineOsc.type = 'square'
+          engineOsc.frequency.value = 33
+          const fl = AC.createBiquadFilter()
+          fl.type = 'lowpass'
+          fl.frequency.value = 180
+          engineGain = AC.createGain()
+          engineGain.gain.value = 0
+          engineOsc.connect(fl)
+          fl.connect(engineGain)
+          engineGain.connect(master)
+          engineOsc.start()
+        } catch (e) {
+          AC = null
+        }
+      }
+      function audioResume() {
+        audioInit()
+        if (AC && AC.state === 'suspended') AC.resume()
+      }
+      function setEngine(on, move) {
+        if (!AC) return
+        engineGain.gain.setTargetAtTime(on ? 0.05 : 0, AC.currentTime, 0.04)
+        engineOsc.frequency.setTargetAtTime(move ? 66 : 33, AC.currentTime, 0.05)
+      }
+      function tone(f, dur, type, vol, when, slideTo) {
+        if (!AC) return
+        const t0 = AC.currentTime + (when || 0)
+        const o = AC.createOscillator(),
+          ga = AC.createGain()
+        o.type = type || 'square'
+        o.frequency.setValueAtTime(f, t0)
+        if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(1, slideTo), t0 + dur)
+        ga.gain.setValueAtTime(vol || 0.15, t0)
+        ga.gain.exponentialRampToValueAtTime(0.001, t0 + dur)
+        o.connect(ga)
+        ga.connect(master)
+        o.start(t0)
+        o.stop(t0 + dur + 0.02)
+      }
+      function noise(dur, vol, f0, f1, when) {
+        if (!AC) return
+        if (!noiseBuf) {
+          const len = Math.floor(AC.sampleRate * 0.6)
+          noiseBuf = AC.createBuffer(1, len, AC.sampleRate)
+          const d = noiseBuf.getChannelData(0)
+          for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1
+        }
+        const t0 = AC.currentTime + (when || 0)
+        const s = AC.createBufferSource()
+        s.buffer = noiseBuf
+        s.loop = true
+        const ga = AC.createGain()
+        ga.gain.setValueAtTime(vol || 0.3, t0)
+        ga.gain.exponentialRampToValueAtTime(0.001, t0 + dur)
+        const fl = AC.createBiquadFilter()
+        fl.type = 'lowpass'
+        fl.frequency.setValueAtTime(f0 || 1000, t0)
+        fl.frequency.exponentialRampToValueAtTime(Math.max(50, f1 || 200), t0 + dur)
+        s.connect(fl)
+        fl.connect(ga)
+        ga.connect(master)
+        s.start(t0)
+        s.stop(t0 + dur + 0.02)
+      }
+      const sfx = {
+        shoot() {
+          tone(990, 0.08, 'square', 0.12, 0, 140)
+        },
+        brick() {
+          noise(0.08, 0.25, 900, 300)
+        },
+        steel() {
+          tone(1250, 0.04, 'square', 0.1, 0)
+          tone(1650, 0.05, 'square', 0.08, 0.02)
+        },
+        explS() {
+          noise(0.18, 0.3, 1200, 250)
+        },
+        explB() {
+          noise(0.5, 0.45, 900, 120)
+          tone(90, 0.4, 'triangle', 0.3, 0, 38)
+        },
+        pickup() {
+          ;[660, 880, 1320].forEach((f, i) => tone(f, 0.08, 'square', 0.12, i * 0.07))
+        },
+        appear() {
+          ;[700, 900, 700, 900, 700, 900].forEach((f, i) => tone(f, 0.06, 'square', 0.09, i * 0.06))
+        },
+        life() {
+          ;[523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.09, 'square', 0.12, i * 0.08))
+        },
+        pause() {
+          ;[988, 740, 988, 740].forEach((f, i) => tone(f, 0.1, 'square', 0.12, i * 0.12))
+        },
+        stage() {
+          const n = [
+            392, 523, 659, 784, 659, 523, 392, 440, 523, 698, 880, 698, 523, 440, 494, 587, 740, 988, 740, 587, 494,
+            523, 659, 784, 1046,
+          ]
+          n.forEach((f, i) => tone(f, i < n.length - 1 ? 0.095 : 0.4, 'square', 0.1, i * 0.1))
+        },
+      }
+
+      /* ---------------- bitmap font (5x7) + pixel art data ---------------- */
+      /*__DATA_START__*/
+      var FONT = {
+        A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+        B: ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
+        C: ['.###.', '#...#', '#....', '#....', '#....', '#...#', '.###.'],
+        D: ['####.', '#...#', '#...#', '#...#', '#...#', '#...#', '####.'],
+        E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
+        F: ['#####', '#....', '#....', '####.', '#....', '#....', '#....'],
+        G: ['.###.', '#...#', '#....', '#.###', '#...#', '#...#', '.###.'],
+        H: ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+        I: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '#####'],
+        J: ['..###', '...#.', '...#.', '...#.', '...#.', '#..#.', '.##..'],
+        K: ['#...#', '#..#.', '#.#..', '##...', '#.#..', '#..#.', '#...#'],
+        L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
+        M: ['#...#', '##.##', '#.#.#', '#.#.#', '#...#', '#...#', '#...#'],
+        N: ['#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#', '#...#'],
+        O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+        P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
+        Q: ['.###.', '#...#', '#...#', '#...#', '#.#.#', '#..#.', '.###.'],
+        R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
+        S: ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
+        T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
+        U: ['#...#', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+        V: ['#...#', '#...#', '#...#', '#...#', '#...#', '.#.#.', '..#..'],
+        W: ['#...#', '#...#', '#...#', '#.#.#', '#.#.#', '##.##', '#...#'],
+        X: ['#...#', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '#...#'],
+        Y: ['#...#', '#...#', '.#.#.', '..#..', '..#..', '..#..', '..#..'],
+        Z: ['#####', '....#', '...#.', '..#..', '.#...', '#....', '#####'],
+        0: ['.###.', '#...#', '#..##', '#.#.#', '##..#', '#...#', '.###.'],
+        1: ['..#..', '.##..', '..#..', '..#..', '..#..', '..#..', '.###.'],
+        2: ['.###.', '#...#', '....#', '...#.', '..#..', '.#...', '#####'],
+        3: ['####.', '....#', '....#', '.###.', '....#', '....#', '####.'],
+        4: ['...#.', '..##.', '.#.#.', '#..#.', '#####', '...#.', '...#.'],
+        5: ['#####', '#....', '####.', '....#', '....#', '#...#', '.###.'],
+        6: ['..##.', '.#...', '#....', '####.', '#...#', '#...#', '.###.'],
+        7: ['#####', '....#', '...#.', '..#..', '..#..', '..#..', '..#..'],
+        8: ['.###.', '#...#', '#...#', '.###.', '#...#', '#...#', '.###.'],
+        9: ['.###.', '#...#', '#...#', '.####', '....#', '...#.', '.##..'],
+        '-': ['.....', '.....', '.....', '#####', '.....', '.....', '.....'],
+        '.': ['.....', '.....', '.....', '.....', '.....', '.....', '..#..'],
+        ':': ['.....', '..#..', '..#..', '.....', '..#..', '..#..', '.....'],
+        '!': ['..#..', '..#..', '..#..', '..#..', '..#..', '.....', '..#..'],
+        '/': ['....#', '....#', '...#.', '..#..', '.#...', '#....', '#....'],
+      }
+      var SHAPE_TANK = [
+        '.......KK.......',
+        '.......KK.......',
+        '.......KK.......',
+        'KBBK...KK...KBBK',
+        'KBBKKKKKKKKKKBBK',
+        'KBBKKBBBBBBKKBBK',
+        'KBBKKBBAABBKKBBK',
+        'KBBKKBBAABBKKBBK',
+        'KBBKKBBBBBBKKBBK',
+        'KBBKKBLLBBBKKBBK',
+        'KBBKKBBBBBBKKBBK',
+        'KBBKKBBBBBBKKBBK',
+        'KBBKKKKKKKKKKBBK',
+        'KBBK........KBBK',
+        'KKKK........KKKK',
+        '................',
+      ]
+      var SHAPE_MINI = ['...KK...', '...KK...', 'KK.KK.KK', 'KKBBBBKK', 'KKBAABKK', 'KKBAABKK', 'KKBBBBKK', '.KKKKKK.']
+      var SHAPE_BULLET = ['.KK.', 'KWWK', 'KWWK', '.KK.']
+      var SHAPE_EAGLE = [
+        '................',
+        '.......KK.......',
+        '......KWWK......',
+        '......KWWK......',
+        '.KK...KWWK...KK.',
+        '.KWK..KWWK..KWK.',
+        '.KWK.KKWWKK.KWK.',
+        '.KWKKKWWWWKKKWK.',
+        '..KKKWWWWWWKKK..',
+        '...KKWWWWWWKK...',
+        '.....KWWWWK.....',
+        '....KWWKKWWK....',
+        '...KKKWWWWKKK...',
+        '..KKKKKKKKKKKK..',
+        '..KGGGGGGGGGGK..',
+        '..KKKKKKKKKKKK..',
+      ]
+      var SHAPE_EAGLE_X = [
+        '................',
+        '......KK........',
+        '......KKWWW.....',
+        '......KKWWWW....',
+        '......KKWWK.....',
+        '......KK........',
+        '......KK........',
+        '......KK........',
+        '......KK........',
+        '......KK........',
+        '......KK........',
+        '......KK........',
+        '..KKKKKKKKKKKK..',
+        '..KDDKDDKKDDK...',
+        '..KDKKDDKDDKK...',
+        '..KKKKKKKKKKKK..',
+      ]
+      var SHAPE_FLAG = [
+        '................',
+        '.KK.............',
+        '.KKWWWWWWWK.....',
+        '.KKWWWWWWWK.....',
+        '.KKWWWWWWWK.....',
+        '.KKWWWWWWWK.....',
+        '.KKWWWWWWWK.....',
+        '.KKKKKKKKKK.....',
+        '.KK.............',
+        '.KK.............',
+        '.KK.............',
+        '.KK.............',
+        '....KKKKK.......',
+        '...KKKKKKK......',
+        '...KKKKKKK......',
+        '....KKKKK.......',
+      ]
+      var POWER_SHAPES = {
+        helmet: [
+          '................',
+          '....KKKKKKKK....',
+          '...KWWWWWWWWK...',
+          '...KWWWWWWWWK...',
+          '...KWWWWWWWWK...',
+          '...KWWWWWWWWK...',
+          '...KWWWWWWWWK...',
+          '..KWWWWWWWWWWK..',
+          '..KKKKKKKKKKKK..',
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+        ],
+        star: [
+          '................',
+          '.......AA.......',
+          '......AAAA......',
+          '......AAAA......',
+          '.AAAAAAAAAAAAAA.',
+          '.AAAAAAAAAAAAAA.',
+          '..AAAAAAAAAAAA..',
+          '..AAAAAAAAAAAA..',
+          '...AAAAAAAAAA...',
+          '...AAAAAAAAAA...',
+          '..AAAAAAAAAAAA..',
+          '..AAAAA..AAAAA..',
+          '.AAAA......AAAA.',
+          '.AAA........AAA.',
+          '................',
+          '................',
+        ],
+        grenade: [
+          '................',
+          '......KKKK......',
+          '.......KK.......',
+          '.....KKKKKK.....',
+          '....KSSSSSSK....',
+          '....KWSSSSSK....',
+          '....KWSSSSSK....',
+          '....KSSSSSSK....',
+          '....KSSSSSSK....',
+          '.....KKKKKK.....',
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+        ],
+        shovel: [
+          '................',
+          '..........KK....',
+          '.........KAAK...',
+          '........KAAK....',
+          '.......KAAK.....',
+          '......KAAK......',
+          '.....KAAK.......',
+          '....KAAK........',
+          '...KAAK.........',
+          '..KAAAK.........',
+          '.KAAAAK.........',
+          '.KAAAAK.........',
+          '.KAAAAK.........',
+          '..KAAK..........',
+          '...KK...........',
+          '................',
+        ],
+        timer: [
+          '................',
+          '.....KKKKKK.....',
+          '....KWWWWWWK....',
+          '...KWWWKWWWWK...',
+          '...KWWWKWWWWK...',
+          '...KWWWKWWWWK...',
+          '...KWWWKKKKK....',
+          '...KWWWWWWWWK...',
+          '....KWWWWWWK....',
+          '.....KKKKKK.....',
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+          '................',
+        ],
+        tank: null,
+      }
+      /* map legend: . empty, B brick, S steel, W water, T trees, I ice */
+      var MAPS = [
+        [
+          '.............',
+          '.B..B.B.B..B.',
+          '.B..B.B.B..B.',
+          '.B..B.S.B..B.',
+          '.....B.B.....',
+          'BB.BB.S.SB.BB',
+          '.....B.B.....',
+          '.B..B.S.B..B.',
+          '.B..B.B.B..B.',
+          '.B..B.B.B..B.',
+          '..B...B...B..',
+          '.............',
+          '.............',
+        ],
+        [
+          '.............',
+          'B..B.....B..B',
+          'B.BB.BBB.BB.B',
+          'B.B........B.',
+          'B.BB.BBB.BB.B',
+          'B...........B',
+          '..BSS...SSB..',
+          'B...........B',
+          'B.BB.BBB.BB.B',
+          'B.B........B.',
+          'B.BB.BBB.BB.B',
+          'B..B.....B..B',
+          '.............',
+        ],
+        [
+          '.............',
+          '..B.......B..',
+          '..B.BBBBB.B..',
+          '..W.W...W.W..',
+          'WWWWW...WWWWW',
+          'WWWWW...WWWWW',
+          '..W.W...W.W..',
+          '..B.BBBBB.B..',
+          '..B.......B..',
+          'BB.BB.B.BB.BB',
+          '.....B.B.....',
+          '.............',
+          '.............',
+        ],
+        [
+          '.............',
+          '.I.I.I.I.I.I.',
+          '.I.I.I.I.I.I.',
+          '......B......',
+          'IIIII.B.IIIII',
+          'IIIII.B.IIIII',
+          '......B......',
+          '.I.I.BBB.I.I.',
+          '.I.I.B.B.I.I.',
+          '.I.I.....I.I.',
+          '.I.I.B.B.I.I.',
+          '.............',
+          '.............',
+        ],
+        [
+          '.............',
+          '.TTT.....TTT.',
+          '.TTT.BBB.TTT.',
+          '.TTT.B.B.TTT.',
+          '.....B.B.....',
+          'TTTBBBTBBBTTT',
+          'TT.........TT',
+          'TT.BBBBBBB.TT',
+          'TT.T.....T.TT',
+          'TT.T.BBB.T.TT',
+          '......B......',
+          '.............',
+          '.............',
+        ],
+        [
+          '.............',
+          '.B...S.S...B.',
+          '.B.BB...BB.B.',
+          '...B..S..B...',
+          '.BB.SB.BS.BB.',
+          '.....B.B.....',
+          'SS..B...B..SS',
+          '.....B.B.....',
+          '.BB.SB.BS.BB.',
+          '...B..S..B...',
+          '.B.BB...BB.B.',
+          '.B...S.S...B.',
+          '.............',
+        ],
+        [
+          '.............',
+          'BB..B...B..BB',
+          '......B......',
+          'WWWW..B..WWWW',
+          'WWWW..B..WWWW',
+          'WWWW.....WWWW',
+          '......B......',
+          'BB..BBBBB..BB',
+          '....B...B....',
+          '.BB.B...B.BB.',
+          '..B..BBB..B..',
+          '.............',
+          '.............',
+        ],
+        [
+          '.............',
+          '.B.S.....S.B.',
+          '.B.B.BBB.B.B.',
+          '...B.B.B.B...',
+          'BB.B.B.B.B.BB',
+          '..W...B...W..',
+          'WWW.SB.BS.WWW',
+          '..W...B...W..',
+          'BB.B.B.B.B.BB',
+          '...B.B.B.B...',
+          '.B.B.....B.B.',
+          '.............',
+          '.............',
+        ],
+        [
+          '.............',
+          'I.I.I.I.I.I.I',
+          'I.I.I.I.I.I.I',
+          'IIIII.B.IIIII',
+          'WWWWW.B.WWWWW',
+          'WWWWW.B.WWWWW',
+          'IIIII.B.IIIII',
+          '.I..I.I.I..I.',
+          '..B..I.I..B..',
+          '.I..BB.BB..I.',
+          '.I...B.B...I.',
+          '.............',
+          '.............',
+        ],
+        [
+          '.............',
+          'S..B.BBB.B..S',
+          '...B.B.B.B...',
+          'BB.B.B.B.B.BB',
+          '...B.BBB.B...',
+          'WWW..B.B..WWW',
+          '..B.BB.BB.B..',
+          'WWW..B.B..WWW',
+          '...B.BBB.B...',
+          'BB.B.B.B.B.BB',
+          'S..B.....B..S',
+          '.............',
+          '.............',
+        ],
+      ]
+      /*__DATA_END__*/
+
+      /* ---------------- palettes + sprite factory ---------------- */
+      const PALS = {
+        p0: { K: '#000000', B: '#E7B32C', L: '#FFE79C', A: '#8C5010' },
+        p1: { K: '#000000', B: '#E7B32C', L: '#FFE79C', A: '#C03028' },
+        p2: { K: '#000000', B: '#E7B32C', L: '#FFE79C', A: '#20808C' },
+        p3: { K: '#000000', B: '#E7B32C', L: '#FFE79C', A: '#F0F0F0' },
+        basic: { K: '#000000', B: '#9C9C9C', L: '#D6D6D6', A: '#3C3C3C' },
+        fast: { K: '#000000', B: '#88B08C', L: '#C8E0C8', A: '#1C6428' },
+        power: { K: '#000000', B: '#C08878', L: '#E8C0B0', A: '#8C2818' },
+        armor1: { K: '#000000', B: '#8C8C8C', L: '#C0C0C0', A: '#2C2C2C' },
+        armor2: { K: '#000000', B: '#3C9C3C', L: '#8CD88C', A: '#14481C' },
+        armor3: { K: '#000000', B: '#C8A028', L: '#F0D878', A: '#5C4408' },
+        armor4: { K: '#000000', B: '#D8D8D8', L: '#FFFFFF', A: '#707070' },
+        flash: { K: '#000000', B: '#F8F8F8', L: '#FFFFFF', A: '#B8B8B8' },
+        cflash: { K: '#000000', B: '#FFFFFF', L: '#FFFFFF', A: '#C8C8C8' },
+        miniE: { K: '#000000', B: '#3C3C3C', A: '#000000' },
+        miniP: { K: '#000000', B: '#E7B32C', A: '#8C5010' },
+        eagle: { K: '#000000', W: '#D8D8D8', G: '#8A8A8A', D: '#4A4A4A' },
+        flag: { K: '#000000', W: '#D82828' },
+        bullet: { K: '#000000', W: '#E8E8E8' },
+        power: { K: '#000000', W: '#FFFFFF', A: '#E7C048', B: '#D8D8D8', S: '#8A8A8A' },
+      }
+      const sprCache = new Map()
+      function shapeCanvas(rows, pal, scale) {
+        scale = scale || 1
+        const c = document.createElement('canvas')
+        c.width = rows[0].length * scale
+        c.height = rows.length * scale
+        const x = c.getContext('2d')
+        rows.forEach((row, ry) => {
+          for (let rx = 0; rx < row.length; rx++) {
+            const ch = row[rx]
+            if (ch !== '.' && pal[ch]) {
+              x.fillStyle = pal[ch]
+              x.fillRect(rx * scale, ry * scale, scale, scale)
+            }
+          }
+        })
+        return c
+      }
+      function rot(src, dir) {
+        const c = document.createElement('canvas')
+        c.width = src.width
+        c.height = src.height
+        const x = c.getContext('2d')
+        x.translate(src.width / 2, src.height / 2)
+        x.rotate((dir * Math.PI) / 2)
+        x.drawImage(src, -src.width / 2, -src.height / 2)
+        return c
+      }
+      function getSpr(name, palName, dir) {
+        const key = name + '|' + palName + '|' + (dir || 0)
+        let c = sprCache.get(key)
+        if (c) return c
+        const pal = PALS[palName]
+        let base = null
+        if (name === 'tank') base = shapeCanvas(SHAPE_TANK, pal)
+        else if (name === 'mini') base = shapeCanvas(SHAPE_MINI, pal)
+        else if (name === 'mini2') base = shapeCanvas(SHAPE_MINI, pal, 2)
+        else if (name === 'bullet') base = shapeCanvas(SHAPE_BULLET, pal)
+        else if (name === 'eagle') base = shapeCanvas(SHAPE_EAGLE, pal)
+        else if (name === 'eaglex') base = shapeCanvas(SHAPE_EAGLE_X, pal)
+        else if (name === 'flag') base = shapeCanvas(SHAPE_FLAG, pal)
+        else if (name.indexOf('pw_') === 0) {
+          if (name === 'pw_tank') base = shapeCanvas(SHAPE_MINI, pal, 2)
+          else base = shapeCanvas(POWER_SHAPES[name.slice(3)], pal)
+        }
+        if (base && dir) base = rot(base, dir)
+        sprCache.set(key, base)
+        return base
+      }
+
+      /* ---------------- text helpers ---------------- */
+      function drawText(s, x, y, color, scale) {
+        s = String(s).toUpperCase()
+        scale = scale || 1
+        let cx = x
+        g.fillStyle = color
+        for (let i = 0; i < s.length; i++) {
+          const ch = s[i]
+          if (ch === ' ') {
+            cx += 6 * scale
+            continue
+          }
+          const gl = FONT[ch]
+          if (gl) {
+            for (let r = 0; r < 7; r++) {
+              const row = gl[r]
+              for (let c = 0; c < 5; c++) if (row[c] === '#') g.fillRect(cx + c * scale, y + r * scale, scale, scale)
+            }
+          }
+          cx += 6 * scale
+        }
+      }
+      function textW(s, scale) {
+        scale = scale || 1
+        return s.length * 6 * scale - scale
+      }
+      function drawTextC(s, x, y, color, scale) {
+        drawText(s, Math.round(x - textW(s, scale) / 2), y, color, scale)
+      }
+      function pad5(n) {
+        n = Math.max(0, Math.min(99999, Math.round(n)))
+        let s = String(n)
+        while (s.length < 5) s = '0' + s
+        return s
+      }
+
+      /* ---------------- terrain tiles (prerendered) ---------------- */
+      const TILES = {}
+      function mk(w, h, fn) {
+        const c = document.createElement('canvas')
+        c.width = w
+        c.height = h
+        fn(c.getContext('2d'))
+        return c
+      }
+      function makeTiles() {
+        TILES.brick = mk(8, 8, (x) => {
+          x.fillStyle = '#B05018'
+          x.fillRect(0, 0, 8, 8)
+          x.fillStyle = '#D87C40'
+          x.fillRect(0, 0, 8, 1)
+          x.fillRect(0, 4, 8, 1)
+          x.fillStyle = '#5A2400'
+          x.fillRect(0, 3, 8, 1)
+          x.fillRect(0, 7, 8, 1)
+          x.fillRect(3, 1, 1, 2)
+          x.fillRect(6, 5, 1, 2)
+          x.fillStyle = '#E89858'
+          x.fillRect(0, 1, 3, 1)
+          x.fillRect(4, 5, 2, 1)
+        })
+        TILES.steel = mk(16, 16, (x) => {
+          x.fillStyle = '#484848'
+          x.fillRect(0, 0, 16, 16)
+          x.fillStyle = '#9C9C9C'
+          x.fillRect(1, 1, 14, 14)
+          x.fillStyle = '#5A5A5A'
+          x.fillRect(2, 2, 12, 12)
+          x.fillStyle = '#C8C8C8'
+          x.fillRect(4, 4, 8, 8)
+          x.fillStyle = '#E8E8E8'
+          x.fillRect(4, 4, 4, 4)
+        })
+        TILES.water = [0, 1].map((f) =>
+          mk(16, 16, (x) => {
+            x.fillStyle = '#1830C8'
+            x.fillRect(0, 0, 16, 16)
+            x.fillStyle = '#5878E8'
+            const waves = f
+              ? [
+                  [1, 3],
+                  [9, 7],
+                  [3, 12],
+                ]
+              : [
+                  [5, 1],
+                  [11, 5],
+                  [7, 10],
+                ]
+            waves.forEach((w) => {
+              x.fillRect(w[0], w[1], 4, 1)
+              x.fillRect(w[0] + 1, w[1] + 1, 2, 1)
+            })
+            x.fillStyle = '#0A1860'
+            ;(f
+              ? [
+                  [12, 2],
+                  [4, 9],
+                ]
+              : [
+                  [2, 7],
+                  [10, 14],
+                ]
+            ).forEach((w) => x.fillRect(w[0], w[1], 2, 1))
+          }),
+        )
+        TILES.tree = mk(16, 16, (x) => {
+          const blob = (cx, cy, r) => {
+            for (let dy = -r; dy <= r; dy++)
+              for (let dx = -r; dx <= r; dx++) {
+                const d2 = dx * dx + dy * dy
+                if (d2 <= r * r) {
+                  x.fillStyle = (dx + dy) & 1 ? '#2C7818' : '#1C5410'
+                  x.fillRect(cx + dx, cy + dy, 1, 1)
+                }
+              }
+          }
+          blob(4, 4, 3)
+          blob(11, 3, 3)
+          blob(7, 8, 4)
+          blob(3, 12, 2)
+          blob(12, 12, 3)
+          x.fillStyle = '#58A828'
+          ;[
+            [3, 3],
+            [10, 2],
+            [6, 7],
+            [12, 11],
+            [4, 11],
+          ].forEach((p) => x.fillRect(p[0], p[1], 2, 1))
+        })
+        TILES.ice = mk(16, 16, (x) => {
+          x.fillStyle = '#9CB0C0'
+          x.fillRect(0, 0, 16, 16)
+          x.fillStyle = '#C8D8E4'
+          for (let i = -16; i < 16; i += 6)
+            for (let j = 0; j < 16; j++) {
+              const px = i + j
+              if (px >= 0 && px < 16) x.fillRect(px, j, 1, 1)
+            }
+          x.fillStyle = '#7890A4'
+          ;[
+            [2, 3],
+            [9, 6],
+            [5, 12],
+            [12, 13],
+            [14, 2],
+          ].forEach((p) => x.fillRect(p[0], p[1], 2, 1))
+        })
+      }
+
+      /* ---------------- game state ---------------- */
+      let scene = 'TITLE',
+        sceneT = 0,
+        T = 0
+      let stage = 1,
+        score = 0,
+        lives = 3,
+        tier = 0,
+        extraLife = false
+      let hi = parseInt(store.get('bc_hi', '20000'), 10) || 20000
+      let paused = false,
+        freezeT = 0,
+        shovelT = 0,
+        flashT = 0,
+        goT = 0,
+        eagleDead = false,
+        menuSel = 0
+      let big = new Uint8Array(169),
+        brick = new Uint8Array(676)
+      let player = null,
+        enemies = [],
+        bullets = [],
+        booms = [],
+        pops = [],
+        spawnAnims = [],
+        powerup = null
+      let queue = [],
+        spawnT = 0,
+        clearT = 0,
+        spawnTMax = 2.2,
+        maxEnemies = 4
+
+      const ETYPES = {
+        basic: { sp: 30, hp: 1, bs: 105, pts: 100, cd: [1.0, 2.6] },
+        fast: { sp: 58, hp: 1, bs: 105, pts: 200, cd: [0.8, 2.2] },
+        power: { sp: 44, hp: 1, bs: 180, pts: 300, cd: [0.6, 1.6] },
+        armor: { sp: 36, hp: 4, bs: 105, pts: 400, cd: [0.7, 2.0] },
+      }
+      const PTS = { basic: 100, fast: 200, power: 300, armor: 400 }
+      const COMP = [
+        [18, 2, 0, 0],
+        [14, 4, 2, 0],
+        [14, 4, 1, 1],
+        [12, 5, 2, 1],
+        [10, 6, 2, 2],
+        [8, 7, 3, 2],
+        [6, 8, 4, 2],
+        [5, 7, 5, 3],
+        [4, 7, 6, 3],
+        [2, 6, 7, 5],
+      ]
+      const BASE_RING = [
+        [5, 11],
+        [6, 11],
+        [7, 11],
+        [5, 12],
+        [7, 12],
+      ]
+      const SPAWNS = [
+        [0, 0],
+        [6, 0],
+        [12, 0],
+      ]
+      const POWER_TYPES = ['helmet', 'star', 'grenade', 'shovel', 'tank', 'timer']
+
+      function buildWalls(mi) {
+        big.fill(0)
+        brick.fill(0)
+        const m = MAPS[mi]
+        for (let ty = 0; ty < 13; ty++)
+          for (let tx = 0; tx < 13; tx++) {
+            const ch = m[ty][tx]
+            let t = 0
+            if (ch === 'B') t = 1
+            else if (ch === 'S') t = 2
+            else if (ch === 'W') t = 3
+            else if (ch === 'T') t = 4
+            else if (ch === 'I') t = 5
+            big[ty * 13 + tx] = t
+            if (t === 1)
+              for (let sy = 0; sy < 2; sy++) for (let sx = 0; sx < 2; sx++) brick[(ty * 2 + sy) * 26 + tx * 2 + sx] = 1
+          }
+        for (const r of BASE_RING) {
+          const bx = r[0],
+            by = r[1]
+          big[by * 13 + bx] = 1
+          for (let sy = 0; sy < 2; sy++) for (let sx = 0; sx < 2; sx++) brick[(by * 2 + sy) * 26 + bx * 2 + sx] = 1
+        }
+        const clearTile = (tx, ty) => {
+          big[ty * 13 + tx] = 0
+          for (let sy = 0; sy < 2; sy++) for (let sx = 0; sx < 2; sx++) brick[(ty * 2 + sy) * 26 + tx * 2 + sx] = 0
+        }
+        clearTile(4, 12) // player spawn
+        for (const s of SPAWNS) clearTile(s[0], s[1])
+      }
+
+      function loadStage(n) {
+        stage = n
+        buildWalls((n - 1) % MAPS.length)
+        freezeT = 0
+        shovelT = 0
+        flashT = 0
+        goT = 0
+        eagleDead = false
+        clearT = 0
+        powerup = null
+        enemies = []
+        bullets = []
+        booms = []
+        pops = []
+        spawnAnims = []
+        const C = n > 10 ? COMP[9] : COMP[(n - 1) % 10]
+        const q = []
+        ;['basic', 'fast', 'power', 'armor'].forEach((t, i) => {
+          for (let k = 0; k < C[i]; k++) q.push(t)
+        })
+        shuffle(q)
+        queue = q.map((type, i) => ({ type, carrier: i === 3 || i === 10 || i === 17 }))
+        spawnTMax = Math.max(1.0, 2.4 - 0.09 * n)
+        maxEnemies = Math.min(6, 4 + (((n - 1) / 5) | 0))
+        spawnT = 0.6
+        if (!player)
+          player = {
+            x: 64,
+            y: 192,
+            dir: 0,
+            side: 'P',
+            speed: 48,
+            tier: 0,
+            shield: 0,
+            dead: false,
+            respawnT: 0,
+            fireT: 0,
+            slideT: 0,
+            flash: 0,
+          }
+        player.tier = tier
+        player.x = 64
+        player.y = 192
+        player.dir = 0
+        player.dead = false
+        player.shield = 2.8
+        player.slideT = 0
+        player.fireT = 0
+        player.flash = 0
+        scene = 'INTRO'
+        sceneT = 0
+        paused = false
+        sfx.stage()
+      }
+      function newGame() {
+        score = 0
+        lives = 3
+        tier = 0
+        extraLife = false
+        loadStage(1)
+      }
+
+      /* ---------------- collision ---------------- */
+      function wallBlockedRect(x, y) {
+        if (x < 0 || y < 0 || x > 192 || y > 192) return true
+        const tx0 = (x / 16) | 0,
+          tx1 = ((x + 15) / 16) | 0,
+          ty0 = (y / 16) | 0,
+          ty1 = ((y + 15) / 16) | 0
+        for (let ty = ty0; ty <= ty1; ty++)
+          for (let tx = tx0; tx <= tx1; tx++) {
+            const t = big[ty * 13 + tx]
+            if (t === 2 || t === 3) return true
+            if (t === 1) {
+              for (let sy = 0; sy < 2; sy++)
+                for (let sx = 0; sx < 2; sx++) {
+                  const bx = tx * 2 + sx,
+                    by = ty * 2 + sy
+                  if (brick[by * 26 + bx] && rectHit(x, y, 16, 16, bx * 8, by * 8, 8, 8)) return true
+                }
+            }
+          }
+        return false
+      }
+      function overlapTank(x, y, self) {
+        if (player && !player.dead && player !== self && rectHit(x, y, 16, 16, player.x, player.y, 16, 16)) return true
+        for (const e of enemies) {
+          if (!e.dead && e !== self && rectHit(x, y, 16, 16, e.x, e.y, 16, 16)) return true
+        }
+        return false
+      }
+      function posBlocked(x, y, self) {
+        return wallBlockedRect(x, y) || overlapTank(x, y, self)
+      }
+      function tileAt(px, py) {
+        return big[((py / 16) | 0) * 13 + ((px / 16) | 0)]
+      }
+      function onIce(t) {
+        return tileAt(t.x + 8, t.y + 8) === 5
+      }
+
+      /* ---------------- movement ---------------- */
+      function moveTank(t, dist) {
+        let moved = false
+        while (dist > 0) {
+          const step = Math.min(1, dist)
+          dist -= step
+          const v = DIRS[t.dir]
+          const nx = clamp(t.x + v[0] * step, 0, 192),
+            ny = clamp(t.y + v[1] * step, 0, 192)
+          if (nx === t.x && ny === t.y) break
+          if (posBlocked(nx, ny, t)) break
+          t.x = nx
+          t.y = ny
+          moved = true
+        }
+        return moved
+      }
+      function setDir(t, d) {
+        if (t.dir === d) return
+        const wasV = t.dir === 0 || t.dir === 2,
+          isV = d === 0 || d === 2
+        t.dir = d
+        if (wasV !== isV) {
+          if (isV) {
+            const sx = Math.round(t.x / 8) * 8
+            if (!posBlocked(sx, t.y, t)) t.x = sx
+          } else {
+            const sy = Math.round(t.y / 8) * 8
+            if (!posBlocked(t.x, sy, t)) t.y = sy
+          }
+        }
+      }
+
+      /* ---------------- player ---------------- */
+      function updatePlayer(dt) {
+        const p = player
+        p.shield = Math.max(0, p.shield - dt)
+        p.fireT -= dt
+        p.flash = Math.max(0, p.flash - dt)
+        const d = input.dir()
+        if (d >= 0) {
+          setDir(p, d)
+          moveTank(p, p.speed * dt)
+          p.slideT = onIce(p) ? 0.24 : 0
+        } else if (p.slideT > 0) {
+          p.slideT -= dt
+          moveTank(p, p.speed * dt)
+        }
+        if (input.isFire() && p.fireT <= 0) {
+          const maxB = p.tier >= 2 ? 2 : 1
+          let n = 0
+          for (const b of bullets) if (b.side === 'P') n++
+          if (n < maxB) {
+            fireBullet(p, p.tier >= 1 ? 185 : 130, p.tier >= 3 ? 3 : 1)
+            p.fireT = 0.24
+          }
+        }
+      }
+      function killPlayer() {
+        const p = player
+        if (p.dead) return
+        p.dead = true
+        p.respawnT = 1.3
+        lives--
+        tier = 0
+        p.tier = 0
+        booms.push({ x: p.x + 8, y: p.y + 8, t: 0, big: true })
+        booms.push({ x: p.x + 8, y: p.y + 8, t: -0.12, big: true })
+        sfx.explB()
+      }
+
+      /* ---------------- enemies ---------------- */
+      function makeEnemy(type, x, y, carrier) {
+        const s = ETYPES[type]
+        const cdScale = Math.max(0.55, 1 - 0.03 * (stage - 1))
+        return {
+          x,
+          y,
+          dir: 2,
+          side: 'E',
+          type: type,
+          speed: s.sp,
+          hp: s.hp,
+          carrier: !!carrier,
+          dropped: false,
+          dead: false,
+          flash: 0,
+          aiT: 0.3,
+          fireT: rnd(s.cd[0], s.cd[1]) * cdScale,
+          cd: s.cd,
+          bs: s.bs,
+          slideT: 0,
+        }
+      }
+      function updateEnemy(e, dt) {
+        if (freezeT > 0) return
+        e.flash = Math.max(0, e.flash - dt)
+        e.aiT -= dt
+        e.fireT -= dt
+        if (e.aiT <= 0) aiChoose(e, false)
+        const moved = moveTank(e, e.speed * dt)
+        if (!moved) aiChoose(e, true)
+        if (e.fireT <= 0) {
+          let has = false
+          for (const b of bullets)
+            if (b.owner === e && !b.dead) {
+              has = true
+              break
+            }
+          if (!has) {
+            fireBullet(e, e.bs, 1)
+            e.fireT = rnd(e.cd[0], e.cd[1]) * Math.max(0.55, 1 - 0.03 * (stage - 1))
+          } else e.fireT = 0.25
+        }
+      }
+      function aiChoose(e, force) {
+        e.aiT = rnd(0.5, 1.8)
+        const opts = []
+        for (let d = 0; d < 4; d++) {
+          const v = DIRS[d]
+          const nx = clamp(e.x + v[0] * 8, 0, 192),
+            ny = clamp(e.y + v[1] * 8, 0, 192)
+          if (!wallBlockedRect(nx, ny) && !overlapTank(nx, ny, e)) opts.push(d)
+        }
+        if (!opts.length) {
+          e.dir = (e.dir + 2) % 4
+          e.aiT = 0.4
+          return
+        }
+        if (!force && opts.indexOf(e.dir) >= 0 && Math.random() < 0.5) return
+        const tgt = Math.random() < 0.3 && player && !player.dead ? { x: player.x, y: player.y } : { x: 96, y: 192 }
+        let best = opts[0],
+          bd = 1e9
+        for (const d of opts) {
+          const v = DIRS[d]
+          const dist = Math.abs(tgt.x - (e.x + v[0] * 16)) + Math.abs(tgt.y - (e.y + v[1] * 16))
+          if (dist < bd) {
+            bd = dist
+            best = d
+          }
+        }
+        e.dir = Math.random() < 0.35 ? opts[irnd(opts.length)] : best
+      }
+      function hitEnemy(e, b) {
+        e.flash = 0.12
+        if (e.carrier && !e.dropped) {
+          e.dropped = true
+          spawnPowerup()
+        }
+        e.hp--
+        if (e.hp <= 0) killEnemy(e, true)
+        else sfx.steel()
+      }
+      function killEnemy(e, scored) {
+        if (e.dead) return
+        e.dead = true
+        booms.push({ x: e.x + 8, y: e.y + 8, t: 0, big: true })
+        sfx.explB()
+        if (scored) addScore(PTS[e.type], e.x + 8, e.y + 8)
+      }
+
+      /* ---------------- bullets ---------------- */
+      function fireBullet(t, speed, power) {
+        const v = DIRS[t.dir]
+        bullets.push({
+          x: t.x + 8 + v[0] * 10 - 2,
+          y: t.y + 8 + v[1] * 10 - 2,
+          dir: t.dir,
+          speed: speed,
+          power: power,
+          side: t.side,
+          owner: t,
+          dead: false,
+        })
+        sfx.shoot()
+      }
+      function killBullet(b, spark) {
+        if (b.dead) return
+        b.dead = true
+        if (spark) booms.push({ x: b.x + 2, y: b.y + 2, t: 0, big: false })
+      }
+      function bulletWalls(b) {
+        let brickHit = false
+        const c0 = Math.max(0, (b.x / 8) | 0),
+          c1 = Math.min(25, ((b.x + 3) / 8) | 0)
+        const r0 = Math.max(0, (b.y / 8) | 0),
+          r1 = Math.min(25, ((b.y + 3) / 8) | 0)
+        for (let r = r0; r <= r1 && !brickHit; r++)
+          for (let c = c0; c <= c1; c++) {
+            if (brick[r * 26 + c]) {
+              brickHit = true
+              break
+            }
+          }
+        let steelHit = false
+        const tx0 = Math.max(0, (b.x / 16) | 0),
+          tx1 = Math.min(12, ((b.x + 3) / 16) | 0)
+        const ty0 = Math.max(0, (b.y / 16) | 0),
+          ty1 = Math.min(12, ((b.y + 3) / 16) | 0)
+        for (let ty = ty0; ty <= ty1; ty++)
+          for (let tx = tx0; tx <= tx1; tx++) {
+            if (big[ty * 13 + tx] === 2) steelHit = true
+          }
+        if (!brickHit && !steelHit) return false
+        if (brickHit) {
+          carveBricks(b)
+          sfx.brick()
+        }
+        if (steelHit) {
+          if (b.power >= 3) {
+            for (let ty = ty0; ty <= ty1; ty++)
+              for (let tx = tx0; tx <= tx1; tx++) {
+                if (big[ty * 13 + tx] === 2) big[ty * 13 + tx] = 0
+              }
+          }
+          sfx.steel()
+        }
+        booms.push({ x: b.x + 2, y: b.y + 2, t: 0, big: false })
+        b.dead = true
+        return true
+      }
+      function carveBricks(b) {
+        const v = DIRS[b.dir]
+        const cx = b.x + 2,
+          cy = b.y + 2
+        let r0, r1, c0, c1
+        if (v[1] !== 0) {
+          const edge = v[1] < 0 ? b.y : b.y + 3
+          r0 = r1 = clamp((edge / 8) | 0, 0, 25)
+          c0 = clamp(((cx - 8) / 8) | 0, 0, 25)
+          c1 = clamp(((cx + 7) / 8) | 0, 0, 25)
+        } else {
+          const edge = v[0] < 0 ? b.x : b.x + 3
+          c0 = c1 = clamp((edge / 8) | 0, 0, 25)
+          r0 = clamp(((cy - 8) / 8) | 0, 0, 25)
+          r1 = clamp(((cy + 7) / 8) | 0, 0, 25)
+        }
+        for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) brick[r * 26 + c] = 0
+        for (let ty = r0 >> 1; ty <= r1 >> 1; ty++)
+          for (let tx = c0 >> 1; tx <= c1 >> 1; tx++) {
+            if (big[ty * 13 + tx] === 1) {
+              const base = ty * 2 * 26 + tx * 2
+              if (!brick[base] && !brick[base + 1] && !brick[base + 26] && !brick[base + 27]) big[ty * 13 + tx] = 0
+            }
+          }
+      }
+      function updateBullets(dt) {
+        for (const b of bullets) {
+          if (b.dead) continue
+          const v = DIRS[b.dir]
+          b.x += v[0] * b.speed * dt
+          b.y += v[1] * b.speed * dt
+          if (b.x < 0 || b.y < 0 || b.x > 204 || b.y > 204) {
+            killBullet(b, true)
+            continue
+          }
+          if (bulletWalls(b)) continue
+          if (!eagleDead && rectHit(b.x, b.y, 4, 4, 96, 192, 16, 16)) {
+            destroyBase()
+            killBullet(b, false)
+            continue
+          }
+          if (b.side === 'P') {
+            let hit = false
+            for (const e of enemies) {
+              if (!e.dead && rectHit(b.x, b.y, 4, 4, e.x, e.y, 16, 16)) {
+                hitEnemy(e, b)
+                killBullet(b, false)
+                hit = true
+                break
+              }
+            }
+            if (hit) continue
+          } else {
+            const p = player
+            if (p && !p.dead && rectHit(b.x, b.y, 4, 4, p.x, p.y, 16, 16)) {
+              if (p.shield > 0) killBullet(b, true)
+              else {
+                killBullet(b, false)
+                killPlayer()
+              }
+              continue
+            }
+          }
+        }
+        // player/enemy bullets cancel each other
+        for (let i = 0; i < bullets.length; i++) {
+          const a = bullets[i]
+          if (a.dead || a.side !== 'P') continue
+          for (let j = 0; j < bullets.length; j++) {
+            const c = bullets[j]
+            if (c.dead || c.side !== 'E' || j === i) continue
+            if (rectHit(a.x, a.y, 4, 4, c.x, c.y, 4, 4)) {
+              killBullet(a, true)
+              killBullet(c, true)
+              break
+            }
+          }
+        }
+        bullets = bullets.filter((b) => !b.dead)
+      }
+
+      /* ---------------- base / powerups ---------------- */
+      function destroyBase() {
+        if (eagleDead) return
+        eagleDead = true
+        booms.push({ x: 104, y: 200, t: 0, big: true })
+        booms.push({ x: 104, y: 200, t: -0.15, big: true })
+        sfx.explB()
+        if (goT <= 0) goT = 2.0
+      }
+      function baseToSteel() {
+        for (const r of BASE_RING) big[r[1] * 13 + r[0]] = 2
+      }
+      function baseToBrick() {
+        for (const r of BASE_RING) {
+          big[r[1] * 13 + r[0]] = 1
+          for (let sy = 0; sy < 2; sy++) for (let sx = 0; sx < 2; sx++) brick[(r[1] * 2 + sy) * 26 + r[0] * 2 + sx] = 1
+        }
+      }
+      function spawnPowerup() {
+        for (let tries = 0; tries < 60; tries++) {
+          const tx = irnd(13),
+            ty = irnd(13)
+          if (ty >= 11 && tx >= 4 && tx <= 8) continue
+          if (big[ty * 13 + tx] !== 0) continue
+          powerup = { x: tx * 16, y: ty * 16, type: POWER_TYPES[irnd(6)], t: 12 }
+          sfx.appear()
+          return
+        }
+      }
+      function applyPowerup(type, px, py) {
+        const p = player
+        flashT = 1.0
+        sfx.pickup()
+        switch (type) {
+          case 'helmet':
+            p.shield = 10
+            break
+          case 'timer':
+            freezeT = 10
+            break
+          case 'shovel':
+            if (!eagleDead) {
+              shovelT = 18
+              baseToSteel()
+            }
+            break
+          case 'star':
+            if (p.tier < 3) {
+              p.tier++
+              tier = p.tier
+            }
+            break
+          case 'grenade':
+            for (const e of enemies.slice()) if (!e.dead) killEnemy(e, true)
+            break
+          case 'tank':
+            lives = Math.min(9, lives + 1)
+            sfx.life()
+            break
+        }
+        addScore(500, px, py)
+      }
+      function addScore(n, x, y) {
+        score += n
+        if (x !== undefined) pops.push({ x: x, y: y, t: 0, text: String(n) })
+        if (!extraLife && score >= 20000) {
+          extraLife = true
+          lives = Math.min(9, lives + 1)
+          pops.push({ x: player ? player.x + 8 : 104, y: player ? player.y : 200, t: 0, text: '1UP' })
+          sfx.life()
+        }
+      }
+
+      /* ---------------- spawning ---------------- */
+      function updateSpawns(dt) {
+        if (freezeT > 0) return
+        spawnT -= dt
+        const active = enemies.length + spawnAnims.length
+        if (spawnT <= 0 && queue.length > 0 && active < maxEnemies) {
+          const pt = freeSpawn()
+          if (pt) {
+            spawnAnims.push({ x: pt[0] * 16, y: pt[1] * 16, t: 1.0, ent: queue.shift() })
+            spawnT = spawnTMax * rnd(0.7, 1.3)
+          } else spawnT = 0.6
+        }
+        for (const a of spawnAnims) {
+          a.t -= dt
+          if (a.t <= 0) {
+            if (wallBlockedRect(a.x, a.y) || overlapTank(a.x, a.y, null)) a.t = 0.3
+            else {
+              enemies.push(makeEnemy(a.ent.type, a.x, a.y, a.ent.carrier))
+              a.done = true
+            }
+          }
+        }
+        spawnAnims = spawnAnims.filter((a) => !a.done)
+      }
+      function freeSpawn() {
+        const order = shuffle([0, 1, 2])
+        for (const i of order) {
+          const tx = SPAWNS[i][0],
+            ty = SPAWNS[i][1]
+          const x = tx * 16,
+            y = ty * 16
+          let occ = false
+          for (const e of enemies)
+            if (rectHit(x, y, 16, 16, e.x, e.y, 16, 16)) {
+              occ = true
+              break
+            }
+          if (!occ && player && !player.dead && rectHit(x, y, 16, 16, player.x, player.y, 16, 16)) occ = true
+          if (!occ)
+            for (const a of spawnAnims)
+              if (a.x === x && a.y === y) {
+                occ = true
+                break
+              }
+          if (!occ) return [tx, ty]
+        }
+        return null
+      }
+
+      /* ---------------- fx ---------------- */
+      function updateFx(dt) {
+        for (const bm of booms) bm.t += dt
+        booms = booms.filter((bm) => bm.t < (bm.big ? 0.55 : 0.3))
+        for (const pp of pops) pp.t += dt
+        pops = pops.filter((pp) => pp.t < 0.8)
+      }
+
+      /* ---------------- main play update ---------------- */
+      function updatePlay(dt) {
+        freezeT = Math.max(0, freezeT - dt)
+        flashT = Math.max(0, flashT - dt)
+        if (shovelT > 0) {
+          shovelT -= dt
+          if (shovelT <= 0) baseToBrick()
+        }
+        const p = player
+        if (p.dead) {
+          p.respawnT -= dt
+          if (p.respawnT <= 0) {
+            if (lives > 0) {
+              p.dead = false
+              p.x = 64
+              p.y = 192
+              p.dir = 0
+              p.shield = 3
+              p.slideT = 0
+              p.fireT = 0
+            } else if (goT <= 0) goT = 1.0
+          }
+        } else updatePlayer(dt)
+        for (const e of enemies) if (!e.dead) updateEnemy(e, dt)
+        enemies = enemies.filter((e) => !e.dead)
+        updateBullets(dt)
+        updateSpawns(dt)
+        if (powerup) {
+          powerup.t -= dt
+          if (powerup.t <= 0) powerup = null
+          else if (!p.dead && rectHit(p.x, p.y, 16, 16, powerup.x, powerup.y, 16, 16)) {
+            const pu = powerup
+            powerup = null
+            applyPowerup(pu.type, pu.x + 8, pu.y + 8)
+          }
+        }
+        updateFx(dt)
+        if (goT > 0) {
+          goT -= dt
+          if (goT <= 0) {
+            gameOver()
+            return
+          }
+        }
+        if (!eagleDead && queue.length === 0 && enemies.length === 0 && spawnAnims.length === 0) {
+          clearT += dt
+          if (clearT > 2.2) {
+            scene = 'CLEAR'
+            sceneT = 0
+          }
+        } else clearT = 0
+      }
+
+      /* ---------------- flow ---------------- */
+      function gameOver() {
+        if (score > hi) {
+          hi = score
+          store.set('bc_hi', hi)
+        }
+        scene = 'OVER'
+        sceneT = 0
+        paused = false
+      }
+      function toTitle() {
+        scene = 'TITLE'
+        sceneT = 0
+        menuSel = 0
+        paused = false
+      }
+      function nextStage() {
+        loadStage(stage + 1)
+      }
+      function togglePause() {
+        if (scene !== 'PLAY') return
+        paused = !paused
+        sfx.pause()
+      }
+      function toggleMute() {
+        muted = !muted
+        store.set('bc_mute', muted ? '1' : '0')
+        if (master) master.gain.value = muted ? 0 : 0.55
+        el('mutebtn').textContent = muted ? 'M*' : 'M'
+      }
+
+      /* ---------------- input ---------------- */
+      const input = {
+        dirKeys: [],
+        fireKey: false,
+        fireBtn: false,
+        touchDir: -1,
+        act: {},
+        dir() {
+          if (this.touchDir >= 0) return this.touchDir
+          return this.dirKeys.length ? this.dirKeys[this.dirKeys.length - 1] : -1
+        },
+        isFire() {
+          return this.fireKey || this.fireBtn
+        },
+      }
+      const KEYD = { ArrowUp: 0, KeyW: 0, ArrowRight: 1, KeyD: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 3, KeyA: 3 }
+      const FIRE_CODES = ['Space', 'KeyJ', 'KeyK', 'KeyX']
+      window.addEventListener(
+        'keydown',
+        (e) => {
+          if (
+            KEYD[e.code] !== undefined ||
+            FIRE_CODES.indexOf(e.code) >= 0 ||
+            e.code === 'Enter' ||
+            e.code === 'Escape' ||
+            e.code === 'KeyP' ||
+            e.code === 'KeyM'
+          )
+            e.preventDefault()
+          audioResume()
+          const d = KEYD[e.code]
+          if (d !== undefined) {
+            if (input.dirKeys.indexOf(d) < 0) input.dirKeys.push(d)
+            if (!e.repeat && scene === 'TITLE') input.act.nav = d === 0 || d === 3 ? -1 : 1
+            return
+          }
+          if (e.repeat) return
+          if (FIRE_CODES.indexOf(e.code) >= 0) {
+            input.fireKey = true
+            input.act.fire = true
+          } else if (e.code === 'Enter') input.act.confirm = true
+          else if (e.code === 'KeyP' || e.code === 'Escape') input.act.pause = true
+          else if (e.code === 'KeyM') input.act.mute = true
+        },
+        false,
+      )
+      window.addEventListener(
+        'keyup',
+        (e) => {
+          const d = KEYD[e.code]
+          if (d !== undefined) {
+            const i = input.dirKeys.indexOf(d)
+            if (i >= 0) input.dirKeys.splice(i, 1)
+            return
+          }
+          if (FIRE_CODES.indexOf(e.code) >= 0) input.fireKey = false
+        },
+        false,
+      )
+
+      const isTouchAuto = 'ontouchstart' in window || navigator.maxTouchPoints > 0
+      if (isTouchAuto) document.body.classList.add('touch')
+      const dpad = el('dpad'),
+        fireEl = el('fire')
+      let dpadPid = null
+      function dpadSet(e) {
+        const r = dpad.getBoundingClientRect()
+        const dx = e.clientX - (r.left + r.width / 2),
+          dy = e.clientY - (r.top + r.height / 2)
+        let d
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) d = input.touchDir
+        else d = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0
+        input.touchDir = d
+        for (let i = 0; i < 4; i++) el('d' + i).classList.toggle('on', i === d)
+      }
+      dpad.addEventListener('pointerdown', (e) => {
+        audioResume()
+        dpadPid = e.pointerId
+        try {
+          dpad.setPointerCapture(e.pointerId)
+        } catch (_) {}
+        dpadSet(e)
+        e.preventDefault()
+      })
+      dpad.addEventListener('pointermove', (e) => {
+        if (e.pointerId === dpadPid) dpadSet(e)
+      })
+      function dpadEnd(e) {
+        if (e.pointerId !== dpadPid) return
+        dpadPid = null
+        input.touchDir = -1
+        for (let i = 0; i < 4; i++) el('d' + i).classList.remove('on')
+      }
+      dpad.addEventListener('pointerup', dpadEnd)
+      dpad.addEventListener('pointercancel', dpadEnd)
+      fireEl.addEventListener('pointerdown', (e) => {
+        audioResume()
+        input.fireBtn = true
+        input.act.fire = true
+        fireEl.classList.add('on')
+        try {
+          fireEl.setPointerCapture(e.pointerId)
+        } catch (_) {}
+        e.preventDefault()
+      })
+      function fireEnd() {
+        input.fireBtn = false
+        fireEl.classList.remove('on')
+      }
+      fireEl.addEventListener('pointerup', fireEnd)
+      fireEl.addEventListener('pointercancel', fireEnd)
+      el('pausebtn').addEventListener('click', () => {
+        audioResume()
+        input.act.pause = true
+      })
+      el('mutebtn').addEventListener('click', () => {
+        audioResume()
+        input.act.mute = true
+      })
+      cv.addEventListener('pointerdown', (e) => {
+        audioResume()
+        if (scene === 'TITLE' || scene === 'OVER' || scene === 'CLEAR') {
+          const r = cv.getBoundingClientRect()
+          input.act.confirm = true
+          input.act.confirmY = ((e.clientY - r.top) / r.height) * 240
+        }
+        e.preventDefault()
+      })
+      window.addEventListener('contextmenu', (e) => e.preventDefault())
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && scene === 'PLAY') paused = true
+      })
+      window.addEventListener('blur', () => {
+        if (scene === 'PLAY') paused = true
+      })
+
+      function doConfirm(fromY) {
+        if (scene === 'TITLE') {
+          if (fromY != null) {
+            if (fromY >= 118 && fromY < 160) menuSel = fromY < 141 ? 0 : 1
+            else menuSel = 0
+          }
+          if (menuSel === 0) newGame()
+          else toggleMute()
+        } else if (scene === 'CLEAR') nextStage()
+        else if (scene === 'OVER' && sceneT > 1.2) toTitle()
+      }
+
+      /* ---------------- rendering ---------------- */
+      function drawBoom(bm) {
+        const dur = bm.big ? 0.55 : 0.3,
+          ph = clamp(bm.t / dur, 0, 1)
+        const R = bm.big ? (ph < 0.7 ? 3 + ph * 11 : 14) : 1 + ph * 3.2
+        const cx = Math.round(bm.x),
+          cy = Math.round(bm.y)
+        for (let dy = -14; dy <= 14; dy++)
+          for (let dx = -14; dx <= 14; dx++) {
+            const d2 = dx * dx + dy * dy
+            if (d2 > R * R) continue
+            if (bm.big && ph > 0.55 && d2 < (R - 3.5) * (R - 3.5)) continue
+            let col = '#C02010'
+            if (d2 < R * R * 0.16) col = '#FFFFFF'
+            else if (d2 < R * R * 0.52) col = '#E87828'
+            if (d2 > R * R * 0.45 && (dx * 7 + dy * 13 + ((T * 20) | 0)) % 5 === 0) continue
+            g.fillStyle = col
+            g.fillRect(cx + dx, cy + dy, 1, 1)
+          }
+      }
+      function drawSpawnStar(px, py, ph) {
+        const f = ((ph * 12) | 0) % 4,
+          R = [1, 3, 5, 7][f],
+          cx = px + 8,
+          cy = py + 8
+        g.fillStyle = f % 2 ? '#E7C048' : '#FFFFFF'
+        for (let i = -R; i <= R; i++) {
+          g.fillRect(cx + i, cy, 1, 1)
+          g.fillRect(cx, cy + i, 1, 1)
+        }
+        const r2 = Math.max(1, R - 2)
+        for (let i = -r2; i <= r2; i++) {
+          g.fillRect(cx + i, cy + i, 1, 1)
+          g.fillRect(cx + i, cy - i, 1, 1)
+        }
+      }
+      function drawShield(px, py) {
+        const f = ((T * 16) | 0) % 2
+        g.fillStyle = f ? '#B8C8F8' : '#E8F0FF'
+        for (let i = 0; i < 18; i++) {
+          if ((i + f) % 2) {
+            g.fillRect(px - 1 + i, py - 1, 1, 1)
+            g.fillRect(px - 1 + i, py + 16, 1, 1)
+          }
+        }
+        for (let i = 1; i < 17; i++) {
+          if ((i + f) % 2) {
+            g.fillRect(px - 1, py - 1 + i, 1, 1)
+            g.fillRect(px + 16, py - 1 + i, 1, 1)
+          }
+        }
+      }
+      function tankPal(t) {
+        if (t.side === 'P') return 'p' + player.tier
+        if (t.flash > 0) return 'flash'
+        if (t.carrier && ((T * 8) | 0) % 2) return 'cflash'
+        if (t.type === 'armor') return 'armor' + t.hp
+        return t.type
+      }
+      function drawTank(t) {
+        g.drawImage(getSpr('tank', tankPal(t), t.dir), FX + Math.round(t.x), FY + Math.round(t.y))
+      }
+      function renderField() {
+        // ground: ice + water
+        for (let ty = 0; ty < 13; ty++)
+          for (let tx = 0; tx < 13; tx++) {
+            const t = big[ty * 13 + tx],
+              px = FX + tx * 16,
+              py = FY + ty * 16
+            if (t === 5) g.drawImage(TILES.ice, px, py)
+            else if (t === 3) g.drawImage(TILES.water[((T * 2) | 0) % 2], px, py)
+          }
+        g.drawImage(getSpr(eagleDead ? 'eaglex' : 'eagle', 'eagle', 0), FX + 96, FY + 192)
+        // brick + steel
+        for (let ty = 0; ty < 13; ty++)
+          for (let tx = 0; tx < 13; tx++) {
+            const t = big[ty * 13 + tx],
+              px = FX + tx * 16,
+              py = FY + ty * 16
+            if (t === 1) {
+              for (let sy = 0; sy < 2; sy++)
+                for (let sx = 0; sx < 2; sx++) {
+                  if (brick[(ty * 2 + sy) * 26 + tx * 2 + sx]) g.drawImage(TILES.brick, px + sx * 8, py + sy * 8)
+                }
+            } else if (t === 2) g.drawImage(TILES.steel, px, py)
+          }
+        for (const a of spawnAnims) drawSpawnStar(FX + a.x, FY + a.y, 1 - a.t)
+        const p = player
+        if (p && !p.dead) {
+          drawTank(p)
+          if (p.shield > 0) drawShield(FX + Math.round(p.x), FY + Math.round(p.y))
+        }
+        for (const e of enemies) if (!e.dead) drawTank(e)
+        for (const b of bullets) g.drawImage(getSpr('bullet', 'bullet', 0), FX + Math.round(b.x), FY + Math.round(b.y))
+        // trees hide tanks and bullets
+        for (let ty = 0; ty < 13; ty++)
+          for (let tx = 0; tx < 13; tx++) {
+            if (big[ty * 13 + tx] === 4) g.drawImage(TILES.tree, FX + tx * 16, FY + ty * 16)
+          }
+        if (powerup && (powerup.t > 3 || ((T * 6) | 0) % 2 === 0)) {
+          g.drawImage(getSpr('pw_' + powerup.type, 'power', 0), FX + powerup.x, FY + powerup.y)
+        }
+        for (const bm of booms) if (bm.t >= 0) drawBoom(bm)
+        for (const pp of pops) {
+          g.globalAlpha = pp.t < 0.5 ? 1 : 1 - (pp.t - 0.5) / 0.3
+          drawTextC(pp.text, FX + pp.x, FY + pp.y - 6 - pp.t * 10, '#FFFFFF', 1)
+          g.globalAlpha = 1
+        }
+        if (flashT > 0 && ((flashT * 10) | 0) % 2 === 0) {
+          g.fillStyle = 'rgba(255,255,255,0.45)'
+          g.fillRect(FX, FY, FS, FS)
+        }
+        renderSidebar()
+      }
+      function renderSidebar() {
+        g.fillStyle = '#636363'
+        g.fillRect(224, 0, 32, 240)
+        drawText('SC', 226, 3, '#000000')
+        drawText(pad5(score), 226, 10, '#000000')
+        drawText('HI', 226, 18, '#000000')
+        drawText(pad5(hi), 226, 25, '#000000')
+        const n = Math.min(20, queue.length + enemies.length + spawnAnims.length)
+        for (let i = 0; i < n; i++) g.drawImage(getSpr('mini', 'miniE', 0), 226 + (i % 2) * 10, 34 + ((i / 2) | 0) * 9)
+        drawText('IP', 226, 128, '#000000')
+        g.drawImage(getSpr('mini', 'miniP', 0), 226, 136)
+        drawText(String(Math.max(0, lives)), 238, 138, '#000000')
+        g.drawImage(getSpr('flag', 'flag', 0), 226, 148)
+        drawText(String(Math.min(99, stage)), 228, 168, '#000000')
+      }
+      function renderTitle() {
+        drawTextC('HI ' + pad5(hi), 128, 10, '#8A8A8A')
+        drawTextC('BATTLE', 131, 43, '#5A0E0E', 4)
+        drawTextC('BATTLE', 128, 40, '#D82800', 4)
+        drawTextC('CITY', 131, 79, '#5A0E0E', 4)
+        drawTextC('CITY', 128, 76, '#D82800', 4)
+        g.drawImage(getSpr('tank', 'p0', 1), 20, 52)
+        g.drawImage(getSpr('tank', 'basic', 3), 220, 52)
+        const items = ['START', 'SOUND:' + (muted ? 'OFF' : 'ON')]
+        for (let i = 0; i < 2; i++) {
+          const y = 124 + i * 18,
+            item = items[i]
+          const x0 = Math.round(132 - textW(item, 2) / 2)
+          drawText(item, x0, y, '#FFFFFF', 2)
+          if (menuSel === i) g.drawImage(getSpr('mini2', 'miniP', 0), x0 - 24, y - 4)
+        }
+        const hints = isTouchAuto
+          ? ['DRAG PAD:MOVE', 'HOLD FIRE:SHOOT', 'TAP MENU TO PICK']
+          : ['ARROWS/WASD:MOVE', 'SPACE:FIRE', 'ENTER:PAUSE  M:MUTE']
+        hints.forEach((h, i) => drawTextC(h, 128, 196 + i * 11, '#8A8A8A'))
+      }
+      function renderIntro() {
+        drawTextC('STAGE ' + Math.min(99, stage), 128, 116, '#FFFFFF', 2)
+      }
+      function renderClear() {
+        drawTextC('STAGE ' + Math.min(99, stage), 128, 92, '#FFFFFF', 2)
+        drawTextC('CLEAR!', 128, 112, '#E7C048', 2)
+        drawTextC('SCORE ' + score, 128, 140, '#8A8A8A')
+      }
+      function renderOver() {
+        const chars = Math.min(9, Math.floor(sceneT / 0.15))
+        const x0 = Math.round(128 - textW('GAME OVER', 2) / 2)
+        drawText('GAME OVER'.slice(0, chars), x0, 110, '#D82800', 2)
+      }
+      function renderPause() {
+        g.fillStyle = 'rgba(0,0,0,0.5)'
+        g.fillRect(FX, FY, FS, FS)
+        if (((T * 2) | 0) % 2 === 0) drawTextC('PAUSE', 128, 114, '#9C9C9C', 2)
+      }
+      function render() {
+        g.fillStyle = '#000000'
+        g.fillRect(0, 0, 256, 240)
+        if (scene === 'TITLE') renderTitle()
+        else if (scene === 'INTRO') renderIntro()
+        else {
+          renderField()
+          if (scene === 'CLEAR') renderClear()
+          if (scene === 'OVER') renderOver()
+          if (paused && scene === 'PLAY') renderPause()
+        }
+      }
+
+      /* ---------------- main loop ---------------- */
+      function update(dt) {
+        T += dt
+        const a = input.act
+        if (a.mute) toggleMute()
+        if (a.pause) togglePause()
+        if (a.nav) menuSel = (menuSel + a.nav + 2) % 2
+        if (scene === 'TITLE') {
+          sceneT += dt
+          if (a.confirm || a.fire) doConfirm(a.confirmY)
+        } else if (scene === 'INTRO') {
+          sceneT += dt
+          if (sceneT > 1.8) {
+            scene = 'PLAY'
+            sceneT = 0
+            paused = false
+          }
+        } else if (scene === 'PLAY') {
+          if (!paused) updatePlay(dt)
+        } else if (scene === 'CLEAR') {
+          sceneT += dt
+          updateFx(dt)
+          if (sceneT > 2.6 || a.confirm || a.fire) nextStage()
+        } else if (scene === 'OVER') {
+          sceneT += dt
+          updateFx(dt)
+          if (sceneT > 3.4 || ((a.confirm || a.fire) && sceneT > 1.2)) toTitle()
+        }
+        input.act = {}
+        const playing = scene === 'PLAY' && !paused
+        const moving = playing && player && !player.dead && (input.dir() >= 0 || player.slideT > 0)
+        setEngine(playing && player && !player.dead, moving)
+      }
+      let lastTs = 0
+      function frame(ts) {
+        requestAnimationFrame(frame)
+        if (!lastTs) lastTs = ts
+        const dt = Math.min(0.05, (ts - lastTs) / 1000)
+        lastTs = ts
+        update(dt)
+        render()
+      }
+      function fit() {
+        const vw = window.innerWidth,
+          vh = window.innerHeight
+        let s = Math.min(vw / W, vh / H)
+        if (s >= 2) s = Math.floor(s)
+        cv.style.width = Math.round(W * s) + 'px'
+        cv.style.height = Math.round(H * s) + 'px'
+      }
+      window.addEventListener('resize', fit)
+      window.addEventListener('orientationchange', fit)
+
+      /* test hooks (harmless in normal play) */
+      window.BC = {
+        scene: () => scene,
+        info() {
+          return {
+            scene: scene,
+            stage: stage,
+            score: score,
+            lives: lives,
+            tier: tier,
+            enemies: enemies.length,
+            queue: queue.length,
+            bullets: bullets.length,
+            paused: paused,
+            player: player && !player.dead ? [Math.round(player.x), Math.round(player.y)] : null,
+          }
+        },
+        start() {
+          if (scene === 'TITLE') {
+            menuSel = 0
+            newGame()
+          }
+        },
+        press(code, down) {
+          window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { code: code, bubbles: true }))
+        },
+        dirBtn(d, v) {
+          if (v) input.touchDir = d
+          else if (input.touchDir === d) input.touchDir = -1
+        },
+        fireBtn(v) {
+          input.fireBtn = !!v
+          if (v) input.act.fire = true
+        },
+        skip() {
+          if (scene === 'INTRO') sceneT = 9
+          if (scene === 'CLEAR') sceneT = 9
+        },
+        setTouch(v) {
+          document.body.classList.toggle('touch', !!v)
+        },
+        forceOver() {
+          if (scene === 'PLAY') {
+            lives = 1
+            killPlayer()
+          }
+        },
+      }
+
+      makeTiles()
+      fit()
+      if (muted) el('mutebtn').textContent = 'M*'
+      requestAnimationFrame(frame)
+    </script>
+  </body>
+</html>
